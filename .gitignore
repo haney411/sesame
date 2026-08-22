@@ -1,7 +1,9 @@
 *.pyc
+__pycache__/
+.venv/
+venv/
 doc/build
 doc/reference/generated
-build
-sesame.egg-info
-dist
-*.cfg
+build/
+dist/
+*.egg-info/

@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nist-sesame"
+description = "Drift-diffusion-Poisson solver for planar defects (grain boundaries, surfaces) in 1D and 2D semiconductors"
+readme = "README.rst"
+requires-python = ">=3.10"
+license = { file = "LICENSE.rst" }
+authors = [
+    { name = "Benoit H. Gaury", email = "benoitgaury@gmail.com" },
+]
+maintainers = [
+    { name = "Sesame developers" },
+]
+keywords = [
+    "semiconductor", "drift-diffusion", "Poisson", "grain boundary",
+    "solar cell", "photovoltaics", "finite differences",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "numpy>=1.23",
+    "scipy>=1.8",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+gui = ["matplotlib>=3.5", "PyQt5>=5.15", "qtconsole>=5.4", "ipython"]
+plot = ["matplotlib>=3.5"]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/usnistgov/sesame"
+Documentation = "https://sesame.readthedocs.io"
+Repository = "https://github.com/usnistgov/sesame"
+
+[project.gui-scripts]
+sesame-gui = "sesame.ui.app:main"
+
+[tool.setuptools]
+# Keep wheels deterministic: only files declared in [tool.setuptools.package-data]
+# go into wheels. MANIFEST.in then governs the sdist alone (it keeps the vendored
+# MUMPS C source in the sdist without leaking it into wheels).
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = { attr = "sesame._version.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["sesame*"]
+# The vendored MUMPS C wrapper is not built by default; keep it out of wheels
+# (its C source stays in the sdist tree). See plan-4 for its fate.
+exclude = ["sesame.mumps*"]
+
+[tool.setuptools.package-data]
+"sesame.ui" = ["resources/*"]

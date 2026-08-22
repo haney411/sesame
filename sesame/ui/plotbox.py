@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import *
 from matplotlib.backends.backend_qt5agg import (FigureCanvasQTAgg as
 FigureCanvas, NavigationToolbar2QT as NavigationToolbar)
 from matplotlib.figure import Figure
-from matplotlib.cm import get_cmap
+from matplotlib import colormaps
 from matplotlib.colors import ListedColormap
 
 from .common import parseLocation
@@ -53,7 +53,7 @@ class MplWindow(QWidget):
 
         # We tweak the color map so that no color is displayed when no material
         # has been created yet in parts of the grid
-        cmap = get_cmap('Set2')
+        cmap = colormaps['Set2']
         cmap = cmap(np.arange(cmap.N)) # get the colors
         cmap[0,-1] = 0 # set alpha of the first color to zero
         cmap = ListedColormap(cmap)
