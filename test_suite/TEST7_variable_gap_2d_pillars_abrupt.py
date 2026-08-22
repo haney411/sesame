@@ -130,6 +130,8 @@ def runTest7():
 
     jcomsol = np.array([0.50272, 0.48515, 0.40623, -0.16696, -5.1204, -58.859, -819.11, -7024.4, -27657])
     jcomsol = jcomsol * 1e-4
+    j = np.asarray(j)
     error = np.max(np.abs((jcomsol-np.transpose(j))/(.5*(jcomsol+np.transpose(j)))))
     print("error = {0}".format(error))
+    return j, jcomsol
 

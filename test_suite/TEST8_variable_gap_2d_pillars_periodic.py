@@ -132,6 +132,8 @@ def runTest8():
     jSesame_12_4_2017 = np.array([0.51880926865443222, 0.49724822874328478, 0.38634212450640715, -0.41864449697811151, -7.1679242861918242,
          -76.107867495994327, -919.58279216747349, -7114.3078754855478, -28453.412760553809])
     jSesame_12_4_2017 = jSesame_12_4_2017 * 1e-4
+    j = np.asarray(j)
     error = np.max(np.abs((jSesame_12_4_2017 - np.transpose(j)) / (.5 * (jSesame_12_4_2017 + np.transpose(j)))))
     print("error = {0}".format(error))
+    return j, jSesame_12_4_2017
 

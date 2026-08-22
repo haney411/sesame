@@ -39,7 +39,7 @@ dynamic = ["version"]
 [project.optional-dependencies]
 gui = ["matplotlib>=3.5", "PyQt5>=5.15", "qtconsole>=5.4", "ipython"]
 plot = ["matplotlib>=3.5"]
-test = ["pytest"]
+test = ["pytest", "pytest-timeout"]
 
 [project.urls]
 Homepage = "https://github.com/usnistgov/sesame"
@@ -66,3 +66,13 @@ exclude = ["sesame.mumps*"]
 
 [tool.setuptools.package-data]
 "sesame.ui" = ["resources/*"]
+
+[tool.pytest.ini_options]
+# The fast tier is what a bare `pytest` (and every CI push) runs. The full
+# physics golden simulations are minutes each and are opt-in via `-m slow`
+# (a dedicated weekly workflow runs them; see .github/workflows/slow-tests.yml).
+testpaths = ["tests"]
+markers = [
+    "slow: full physics golden tests (minutes each; excluded by default)",
+]
+addopts = "-m 'not slow'"

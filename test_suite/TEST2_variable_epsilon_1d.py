@@ -26,12 +26,10 @@ def runTest2():
 
     # Dictionary with the material parameters
     mat1 = {'Nc':Nc1, 'Nv':Nv1, 'Eg':1.5, 'epsilon':1000, 'Et': 0,
-            'mu_e':100, 'mu_h':40, 'tau_e':tau, 'tau_h':tau,
-            'band_offset': 4.05}
+            'mu_e':100, 'mu_h':40, 'tau_e':tau, 'tau_h':tau}
 
     mat2 = {'Nc':Nc2, 'Nv':Nv2, 'Eg':1.5, 'epsilon':10000, 'Et': 0,
-            'mu_e':100, 'mu_h':40, 'tau_e':tau, 'tau_h':tau,
-            'band_offset': 4.05}
+            'mu_e':100, 'mu_h':40, 'tau_e':tau, 'tau_h':tau}
 
     junction = 2e-6*1e2 # extent of the junction from the left contact [m]
 
@@ -100,6 +98,8 @@ def runTest2():
 
     jcomsol = np.array([0.55569,0.54937,0.5423,0.53436,0.52535,0.51499,0.50217,0.4622,-0.47448,-31.281])
     jcomsol = jcomsol * 1e-4
+    j = np.asarray(j)
     error = np.max(np.abs((jcomsol-np.transpose(j))/(.5*(jcomsol+np.transpose(j)))))
     print("error = {0}".format(error))
+    return j, jcomsol
 
