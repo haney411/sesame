@@ -1,0 +1,7 @@
+# Keep the vendored MUMPS C wrapper source in the source distribution even though
+# it is excluded from built wheels (see pyproject.toml and plan-4). This affects
+# the sdist only; wheels never contain sesame/mumps.
+recursive-include sesame/mumps *.c *.py
+
+global-exclude *.py[cod]
+global-exclude __pycache__/*
