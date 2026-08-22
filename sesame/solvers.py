@@ -583,8 +583,12 @@ class Solver():
         else:
             q = -1
 
-        # Solving equilbrium potential first
-        if self.equilibrium is not None:
+        # Solving equilibrium potential first. Reuse a cached equilibrium only
+        # when it provably belongs to *this* system (B7); otherwise recompute,
+        # so a reused Solver never applies a stale equilibrium from a different
+        # system.
+        if self.equilibrium is not None and \
+                self._eq_fingerprint == self._system_fingerprint(system):
             if verbose:
                 logger.info("Equilibrium potential already computed. Moving on.")
         else:
@@ -647,15 +651,37 @@ class Solver():
         return J
 
 
+# A single module-level Solver backs the convenience wrappers. This lets the
+# equilibrium potential -- computed once (typically by a ``compute='Poisson'``
+# call) -- persist across a manually driven bias sweep, which is the documented
+# idiom used by the tutorials and the test suite:
+#
+#     veq = sesame.solve(sys, 'Poisson')['v']
+#     for vapp in voltages:
+#         guess['v'][right_contact] = veq[right_contact] + q*vapp
+#         guess = sesame.solve(sys, guess=guess)
+#
+# A fresh Solver per call would have no cached equilibrium and would instead
+# recompute it from ``guess['v']`` -- whose contact values already carry the
+# applied bias -- yielding a *biased* "equilibrium" and a frozen current (the
+# contact reference densities n_eq/p_eq would match the injected densities).
+# Reusing one Solver is safe because Solver.solve/IVcurve fingerprint the system
+# (B7) and recompute the equilibrium whenever handed a different system, so no
+# stale state leaks between unrelated solves.
+_default_solver = Solver()
+
+
 def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
           maxiter=300, verbose=True, htp=1, errors='raise', use_mumps=True):
     """Module-level convenience wrapper around :meth:`Solver.solve`.
 
-    Creates a fresh :class:`Solver` for every call so that no equilibrium
-    state leaks between unrelated systems (B7). See :meth:`Solver.solve` for
-    the parameters and return value.
+    Backed by a shared module-level :class:`Solver` so that the equilibrium
+    potential persists across a manual bias sweep on the same system; the
+    system fingerprint (B7) forces a recompute whenever a different system is
+    passed. See :meth:`Solver.solve` for the parameters and return value.
     """
-    return Solver(use_mumps=use_mumps).solve(
+    _default_solver.use_mumps = use_mumps
+    return _default_solver.solve(
         system, compute=compute, guess=guess, tol=tol, periodic_bcs=periodic_bcs,
         maxiter=maxiter, verbose=verbose, htp=htp, errors=errors)
 
@@ -664,10 +690,13 @@ def IVcurve(system, voltages, file_name, guess=None, tol=1e-6, periodic_bcs=True
             maxiter=300, verbose=True, htp=1, fmt='npz', use_mumps=True):
     """Module-level convenience wrapper around :meth:`Solver.IVcurve`.
 
-    Creates a fresh :class:`Solver` for every call (B7). See
-    :meth:`Solver.IVcurve` for the parameters and return value.
+    Backed by the same shared module-level :class:`Solver` as :func:`solve`
+    (the system fingerprint keeps a stale equilibrium from a different system
+    from being reused, B7). See :meth:`Solver.IVcurve` for the parameters and
+    return value.
     """
-    return Solver(use_mumps=use_mumps).IVcurve(
+    _default_solver.use_mumps = use_mumps
+    return _default_solver.IVcurve(
         system, voltages, file_name, guess=guess, tol=tol,
         periodic_bcs=periodic_bcs, maxiter=maxiter, verbose=verbose, htp=htp,
         fmt=fmt)
