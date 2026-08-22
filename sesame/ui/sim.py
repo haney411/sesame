@@ -13,7 +13,6 @@ from ..solvers import Solver
 from .. utils import save_sim
 from scipy.io import savemat
 
-logging.basicConfig(level=logging.ERROR, format='%(levelname)s: %(message)s')
 
 class SimulationWorker(QObject):
 
@@ -55,21 +54,30 @@ class SimulationWorker(QObject):
         # Give contact type and add contacts surface recombination velocities
         left_type, right_type = contacts_bcs
         left_wf, right_wf = contacts_WF
-        system.contact_type(left_type, right_type, left_wf, right_wf)
-        system.contact_S(*Sc)
-
-        # Create a Solver instance, I don't use the one already present
-        solver = Solver(use_mumps=useMumps)
 
         #===========================================================
         # Equilibrium potential
         #===========================================================
         nx = system.nx
 
-        # Equilibrium guess
-        guess = solver.make_guess(system)
-        # Solve Poisson equation
-        solver.solve(system, 'Poisson', guess, tol, BCs, maxiter, True, htpy)
+        # Validation errors (bad contacts, uncovered sites, ...) must surface in
+        # the simulation-log pane, not crash the worker thread.
+        try:
+            system.contact_type(left_type, right_type, left_wf, right_wf)
+            system.contact_S(*Sc)
+
+            # Create a Solver instance, I don't use the one already present
+            solver = Solver(use_mumps=useMumps)
+
+            # Equilibrium guess
+            guess = solver.make_guess(system)
+            # Solve Poisson equation
+            solver.solve(system, 'Poisson', guess, tol, BCs, maxiter, True,
+                         htpy, errors='ignore')
+        except (sesame.SesameError, ValueError) as e:
+            self.logger.error(str(e))
+            self.simuDone.emit()
+            return
 
         if solver.equilibrium is not None:
             self.logger.info("Equilibrium electrostatic potential obtained")
@@ -122,7 +130,7 @@ class SimulationWorker(QObject):
                     self.logger.info("Amplitude divided by {0}"\
                                                 .format(10**(ramp-a)))
                     solution = solver.solve(system, 'all', solution,\
-                            tol, BCs, maxiter, True, htpy)
+                            tol, BCs, maxiter, True, htpy, errors='ignore')
                     system.g *= 10 # the last one will be computed as part of
                                    # the voltage loop
                     if solution is None:
@@ -149,14 +157,14 @@ class SimulationWorker(QObject):
             self.logger.info("Voltage loop starts now")
             Vapp = [i / system.scaling.energy for i in loopValues]
             for idx, vapp in enumerate(Vapp):
-                logging.info("Applied voltage: {0} V".format(loopValues[idx]))
+                self.logger.info("Applied voltage: {0} V".format(loopValues[idx]))
 
                 # Apply the voltage on the right contact
                 solution['v'][s] = solver.equilibrium[s] + q*vapp
 
                 # Call the Drift Diffusion Poisson solver
                 solution = solver.solve(system, 'all',solution,\
-                                        tol, BCs, maxiter, True, htpy)
+                                        tol, BCs, maxiter, True, htpy, errors='ignore')
                 if self.abort:
                     self.simuDone.emit()
                     return
@@ -172,7 +180,7 @@ class SimulationWorker(QObject):
                         # signal a new file has been created to the main thread
                         self.newFile.emit(name + '.gzip')
                 else:
-                    logging.info("The solver failed to converge for the applied voltage"\
+                    self.logger.info("The solver failed to converge for the applied voltage"\
                           + " {0} V (index {1}).".format(loopValues[idx], idx))
                     self.logger.info("Aborting now.")
                     self.simuDone.emit()
@@ -209,7 +217,7 @@ class SimulationWorker(QObject):
                     self.logger.info("Amplitude divided by {0}"\
                                                 .format(10**(ramp-a)))
                     solution = solver.solve(system, 'all', solution, tol, BCs,
-                                            maxiter, True, htpy)
+                                            maxiter, True, htpy, errors='ignore')
                     system.g *= 10
                     if solution is None:
                         msg = "**  The calculations failed  **"
