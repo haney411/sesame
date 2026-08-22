@@ -12,14 +12,11 @@ from .common import parseSettings, slotError
 import sys
 import os
 os.environ['QT_API'] = 'pyqt5'
-import sip
-sip.setapi("QString", 2)
-sip.setapi("QVariant", 2)
 from PyQt5.QtGui  import *
 from PyQt5.QtWidgets import *
 from PyQt5.QtCore import *
 
-from qtconsole.rich_ipython_widget import RichJupyterWidget
+from qtconsole.rich_jupyter_widget import RichJupyterWidget
 from qtconsole.inprocess import QtInProcessKernelManager
 from IPython import version_info
 from IPython.lib import guisupport

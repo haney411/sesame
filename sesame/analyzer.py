@@ -3,7 +3,7 @@
 # This file is part of Sesame. It is subject to the license terms in the file
 # LICENSE.rst found in the top-level directory of this distribution.
 
-from scipy.interpolate import InterpolatedUnivariateSpline as spline, interp2d
+from scipy.interpolate import InterpolatedUnivariateSpline as spline, RegularGridInterpolator
 from .utils import Bresenham, get_indices
 from .observables import *
 from .defects import defectsF
@@ -468,11 +468,17 @@ class Analyzer():
         Jx = np.reshape(Jx, (ny, nx)) * self.sys.scaling.current * 1e3
         Jy = np.reshape(Jy, (ny, nx)) * self.sys.scaling.current * 1e3
 
-        jx = interp2d(x*scale, y*scale, Jx, kind='linear')
-        jy = interp2d(x*scale, y*scale, Jy, kind='linear')
+        # Jx, Jy are laid out as (ny, nx); RegularGridInterpolator takes the
+        # grid as (y_pts, x_pts) to match that layout.
+        jx = RegularGridInterpolator((y*scale, x*scale), Jx, method='linear',
+                                     bounds_error=False, fill_value=None)
+        jy = RegularGridInterpolator((y*scale, x*scale), Jy, method='linear',
+                                     bounds_error=False, fill_value=None)
 
         xx, yy = np.linspace(0, Lx, 100), np.linspace(0, Ly, 100)
-        jnx, jny = jx(xx, yy), jy(xx, yy)
+        yg, xg = np.meshgrid(yy, xx, indexing='ij')
+        pts = np.stack((yg, xg), axis=-1)
+        jnx, jny = jx(pts), jy(pts)
         norm = np.sqrt(jnx**2 + jny**2)
 
         y, x = np.mgrid[0:Ly:100j, 0:Lx:100j]
