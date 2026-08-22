@@ -62,9 +62,9 @@ jobs:
       - name: Smoke test - tutorial 1 (1D homojunction IV)
         run: python .github/scripts/smoke_tutorial1.py
 
-      - name: Test suite (fast subset)
-        # Enabled properly by plan-3, which adds fast markers and real asserts and
-        # removes the `|| true` escape hatch. Until then this must not fail CI, and
-        # the uppercase TEST*.py names are not collected by pytest's default glob,
-        # so the hours-long full simulations are never run here.
-        run: pytest test_suite -m "not slow" || true
+      - name: Test suite (fast tier)
+        # pyproject sets testpaths=tests and addopts="-m 'not slow'", so a bare
+        # pytest runs the fast tier (validation, fast physics, GB tripwire,
+        # analytic checks) and never collects the hours-long `slow` golden
+        # simulations. The full golden tier runs weekly in slow-tests.yml.
+        run: pytest

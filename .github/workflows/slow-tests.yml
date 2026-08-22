@@ -1,0 +1,39 @@
+name: Slow tests (golden physics)
+
+# The eight full-physics golden simulations are minutes each (fine meshes, many
+# bias points). They are excluded from every push/PR (the fast tier in ci.yml
+# covers those); this workflow runs them on a weekly schedule and on demand,
+# where a long run can't block anyone's merge.
+
+on:
+  schedule:
+    # Mondays 06:00 UTC.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: slow-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  golden:
+    name: golden physics (ubuntu / py3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install sesame with test extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[test]
+
+      - name: Run slow golden tier
+        # -m slow overrides the default "-m 'not slow'" from pyproject.
+        # pytest-timeout caps any single simulation at one hour so a hung solve
+        # cannot run forever.
+        run: pytest -m slow --timeout=3600 -v
