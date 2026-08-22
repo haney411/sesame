@@ -9,11 +9,19 @@ import scipy.constants as cts
 from collections import namedtuple
 from itertools import product
 import warnings
+import difflib
 
 from . import utils
 
 import logging
-logging.basicConfig(level=logging.DEBUG, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
+
+# Valid keys for the material dictionary passed to Builder.add_material.
+# These are exactly the keys of the defaults dict ``mt`` defined in
+# add_material; anything else is a typo and is rejected up front.
+MATERIAL_KEYS = frozenset({'Nc', 'Nv', 'Eg', 'epsilon', 'mass_e', 'mass_h',
+                           'mu_e', 'mu_h', 'Et', 'tau_e', 'tau_h', 'affinity',
+                           'B', 'Cn', 'Cp'})
 
 # named tuple of the characteristics of a defect
 defect = namedtuple('defect', ['sites', 'location', \
@@ -214,6 +222,18 @@ class Builder():
             region.
         """
 
+        # Reject unknown parameter keys early: a typo like 'mue' used to be
+        # silently dropped, leaving the default in place (silently wrong physics).
+        unknown = set(mat) - MATERIAL_KEYS
+        if unknown:
+            msgs = []
+            for key in sorted(unknown):
+                match = difflib.get_close_matches(key, MATERIAL_KEYS, n=1)
+                hint = " Did you mean '{0}'?".format(match[0]) if match else ""
+                msgs.append("Unknown material parameter '{0}'.{1}".format(key, hint))
+            raise ValueError(" ".join(msgs) + " Valid parameters: "
+                             + ", ".join(sorted(MATERIAL_KEYS)) + ".")
+
         # sites belonging to the region
         s, pos = get_sites(self, location)
 
@@ -260,6 +280,22 @@ class Builder():
         self.Cn[s]     /= (1./N**2)/t
         self.Cp[s]     /= (1./N**2)/t
 
+        # Validate physical values in this region. All scales are positive, so
+        # a dimensionless value is > 0 iff the physical value is > 0. Units in
+        # the message are the physical units the user supplied.
+        for pname, arr, unit in (
+                ('Nc', self.Nc[s], 'cm^-3'), ('Nv', self.Nv[s], 'cm^-3'),
+                ('Eg', self.Eg[s], 'eV'),
+                ('epsilon', self.epsilon[s], 'relative permittivity'),
+                ('mu_e', self.mu_e[s], 'cm^2/(V s)'),
+                ('mu_h', self.mu_h[s], 'cm^2/(V s)'),
+                ('tau_e', self.tau_e[s], 's'), ('tau_h', self.tau_h[s], 's')):
+            if np.any(np.asarray(arr) <= 0):
+                raise ValueError(
+                    "Material parameter '{0}' must be positive [{1}]; a "
+                    "non-positive value was assigned in this region. Check the "
+                    "value or callable passed to add_material().".format(pname, unit))
+
         self.n1[s] = np.sqrt(self.Nc[s] * self.Nv[s]) * np.exp(-self.Eg[s]/2 + self.Etrap[s])
         self.p1[s] = np.sqrt(self.Nc[s] * self.Nv[s]) * np.exp(-self.Eg[s]/2 - self.Etrap[s])
 
@@ -295,6 +331,35 @@ class Builder():
             occupied). Default is (1,-1).
         """
 
+        # ---- validation (does not touch the delta-function physics) ----
+        if (not isinstance(transition, (tuple, list)) or len(transition) != 2
+                or any(t not in (-1, 0, 1) for t in transition)
+                or transition[0] < transition[1]):
+            raise ValueError(
+                "Invalid defect 'transition' {0!r}: it must be a 2-tuple "
+                "(p, q) of charge states in {{-1, 0, 1}} with p >= q, e.g. "
+                "(1, 0), (0, -1) or (1, -1).".format(transition))
+        if sigma_e is None or sigma_e <= 0:
+            raise ValueError(
+                "Defect 'sigma_e' (electron capture cross section) must be "
+                "positive [cm^2], got {0!r}.".format(sigma_e))
+        if sigma_h is not None and sigma_h <= 0:
+            raise ValueError(
+                "Defect 'sigma_h' (hole capture cross section) must be "
+                "positive [cm^2], got {0!r}.".format(sigma_h))
+        if E is not None:
+            # E is given in eV, measured from the intrinsic level; the gap spans
+            # roughly +/- max(Eg)/2 around it. A level well outside that is
+            # almost always a units mistake (eV vs J) or a sign error.
+            Egmax = float(np.max(self.Eg)) * self.scaling.energy  # physical eV
+            if Egmax > 0 and abs(E) > Egmax / 2:
+                warnings.warn(
+                    "Defect level E={0} eV lies outside the band gap "
+                    "(|E| > max(Eg)/2 = {1:.3g} eV from the intrinsic level). "
+                    "This is almost always a units mistake or a sign error; "
+                    "proceeding anyway.".format(E, Egmax / 2), stacklevel=2)
+        # ---- end validation ----
+
         if E is not None:
             E /= self.scaling.energy
 
@@ -304,10 +369,10 @@ class Builder():
             s, dl = utils.get_line_defects_sites(self, location)
 
         else:
-            msg = "Wrong definition for the defects location: "\
-                  "the list must contain one number for a point, two points for a line."
-            logging.error(msg)
-            return
+            raise ValueError(
+                "Wrong definition for the defect location: pass one number "
+                "for a point defect, or two end points [(x1, y1), (x2, y2)] "
+                "for a line defect.")
 
         # The scale of the density of states is also the inverse of the scale 
         # for the capture cross section
@@ -449,11 +514,24 @@ class Builder():
         error will be raised.
         """
 
+        # Validate the contact type strings up front (an invalid string used
+        # to surface only later as a cryptic UnboundLocalError in make_guess).
+        valid = ('Ohmic', 'Schottky', 'Neutral')
+        for side, ct in (('left', left_contact), ('right', right_contact)):
+            if ct not in valid:
+                match = difflib.get_close_matches(str(ct), valid, n=1)
+                hint = " Did you mean '{0}'?".format(match[0]) if match else ""
+                raise ValueError(
+                    "Unknown {0} contact type {1!r}.{2} Valid types are "
+                    "'Ohmic', 'Schottky' and 'Neutral'.".format(side, ct, hint))
+
         # Schottky requires work functions
         if left_contact == 'Schottky' and left_wf is None:
-            raise ValueError("Shcottky contacts require work functions.")
+            raise ValueError("Schottky contacts require a work function "
+                             "(left_wf) [eV].")
         if right_contact == 'Schottky' and right_wf is None:
-            raise ValueError("Shcottky contacts require work functions.")
+            raise ValueError("Schottky contacts require a work function "
+                             "(right_wf) [eV].")
 
         self.contacts_bcs = [left_contact, right_contact]
         self.contacts_WF = [left_wf, right_wf]
