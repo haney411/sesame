@@ -32,27 +32,29 @@ Once you have ``git``, obtain Sesame with the command::
 	git clone http://github.com/usnistgov/sesame
 
 The git repository of Sesame is cloned in the directory where the command was
-issued. Enter the sesame repository, build and install Sesame with the commands::
+issued. Enter the sesame repository and install Sesame (with its graphical
+interface) using ``pip``::
 
     cd sesame
-    python setup.py build
-    python setup.py install --user
+    pip install .[gui]
 
-The essential procedure for installing for other operating systems is the same.  
+``pip`` downloads and installs Sesame's dependencies automatically. The essential
+procedure for installing on other operating systems is the same.
 
 Running Sesame
 ++++++++++++++
-Upon installation, you can try some of the examples.  Navigate the `examples` directory::
+Upon installation, you can try some of the examples.  Navigate to the first
+tutorial in the ``examples`` directory::
 
-	cd sesame\examples
+	cd sesame\examples\tutorial1
 
 Running a sesame python script is done with the command::
 
-	python 1dpn.py
+	python 1d_homojunction.py
 
-The GUI is launched with the command from the sesame install directory::
-    
-     python app.py
+The GUI is launched with the command::
+
+     sesame-gui
 
 Note: some distributions of Anaconda are packaged with older versions of PyQt.  If you find that graphics do not render, or that the GUI does not run, it may be because PyQt is not up to date (Sesame uses PyQt5).  You can try this command to update PyQt if you have difficulty using graphics::
 
