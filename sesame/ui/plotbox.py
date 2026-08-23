@@ -27,6 +27,10 @@ class MplWindow(QWidget):
         # this is the Canvas Widget that displays the `figure`
         # it takes the `figure` instance as a parameter to __init__
         self.canvas = FigureCanvas(self.figure)
+        # Let the canvas shrink with the window; its default size hint (~640 px)
+        # would otherwise force the three-column System tab wider than a 1280 px
+        # screen and trigger a horizontal scrollbar.
+        self.canvas.setMinimumSize(240, 240)
 
         # this is the Navigation widget
         # it takes the Canvas widget and a parent

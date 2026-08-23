@@ -262,7 +262,7 @@ class Simulation(QWidget):
         self.g8.setEnabled(True)
 
     def L_Ohmic_toggled(self):
-        # diable metal work function input
+        # disable metal work function input
         self.g8.setDisabled(True)
 
     def R_Schottky_toggled(self):
@@ -270,7 +270,7 @@ class Simulation(QWidget):
         self.g9.setEnabled(True)
 
     def R_Ohmic_toggled(self):
-        # diable metal work function input
+        # disable metal work function input
         self.g9.setDisabled(True)
 
     def browse(self):

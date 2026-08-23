@@ -14,6 +14,49 @@ from .plotbox import *
 from .common import parseSettings, slotError
 
 
+def fmt_value(val):
+    """Compact, readable string for a numeric table cell (4 significant figures).
+
+    ``str(1e15)`` renders as ``1000000000000000.0`` and overflows the cell; this
+    shows ``1e+15`` instead while the exact value is kept in the item's data role.
+    """
+    return "{0:.4g}".format(float(val))
+
+
+def make_cell_item(val):
+    """Table value cell: compact numeric display, exact value in the tooltip.
+
+    Non-numeric values (e.g. the ``'1/-1'`` defect transition) are shown as-is.
+    The exact float is stashed in ``Qt.UserRole`` so an untouched cell round-trips
+    without the 4-significant-figure display truncating it (see read_cell_value).
+    """
+    try:
+        fval = float(val)
+    except (TypeError, ValueError):
+        return QTableWidgetItem(str(val))
+    item = QTableWidgetItem(fmt_value(fval))
+    item.setData(Qt.UserRole, fval)
+    item.setToolTip("Exact value: {0!r}".format(fval))
+    return item
+
+
+def read_cell_value(item):
+    """Read a value cell as a float when possible, else the raw text.
+
+    Returns the exact stored value when the displayed text still matches the
+    formatted stored value (i.e. the user did not edit the cell), so display
+    rounding never degrades saved data; a hand-edited cell is parsed from text.
+    """
+    text = item.text().strip()
+    stored = item.data(Qt.UserRole)
+    if stored is not None and text == fmt_value(stored):
+        return float(stored)
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
 class BuilderBox(QWidget):
     def __init__(self, parent=None):
         super(BuilderBox, self).__init__(parent)
@@ -64,15 +107,13 @@ class BuilderBox(QWidget):
         #=====================================================
         # Illumination
         #=====================================================
-        genBox = QGroupBox("")
-        genLayout = QVBoxLayout()
-        genBox.setLayout(genLayout)
-        layout.addWidget(genBox)
-
+        # A single QFormLayout per group box (label + field per row) keeps every
+        # control readable; the previous nested HBox/VBox arrangement crushed the
+        # rows onto the radio buttons on smaller screens.
         illBox = QGroupBox("Illumination")
-        illLayout = QVBoxLayout()
+        illLayout = QFormLayout()
         illBox.setLayout(illLayout)
-        genLayout.addWidget(illBox)
+        layout.addWidget(illBox)
 
         illtypeLayout = QHBoxLayout()
         illtype = QButtonGroup(illtypeLayout)
@@ -82,26 +123,24 @@ class BuilderBox(QWidget):
         illtype.addButton(self.monochromatic)
         illtypeLayout.addWidget(self.monochromatic)
         illtypeLayout.addWidget(self.onesun)
+        illtypeLayout.addStretch()
 
         self.onesun.toggled.connect(self.onesun_toggled)
         self.monochromatic.toggled.connect(self.monochromatic_toggled)
 
-        illLayout.addLayout(illtypeLayout)
-
-        hlayout = QFormLayout()
+        illLayout.addRow("Source", illtypeLayout)
         self.wavelength = QLineEdit("", self)
-        hlayout.addRow("Wavelength [nm]", self.wavelength)
+        illLayout.addRow("Wavelength [nm]", self.wavelength)
         self.power = QLineEdit("", self)
-        hlayout.addRow("Power [W cm\u207B\u00B2]", self.power)
-        illLayout.addLayout(hlayout)
+        illLayout.addRow("Power [W cm\u207B\u00B2]", self.power)
 
         #=====================================================
         # Absorption
         #=====================================================
         absBox = QGroupBox("Absorption")
-        absLayout = QVBoxLayout()
+        absLayout = QFormLayout()
         absBox.setLayout(absLayout)
-        genLayout.addWidget(absBox)
+        layout.addWidget(absBox)
 
         abstypeLayout = QHBoxLayout()
         abstype = QButtonGroup(abstypeLayout)
@@ -111,27 +150,27 @@ class BuilderBox(QWidget):
         abstype.addButton(self.absfile)
         abstypeLayout.addWidget(self.useralpha)
         abstypeLayout.addWidget(self.absfile)
-        absLayout.addLayout(abstypeLayout)
+        abstypeLayout.addStretch()
 
         self.useralpha.toggled.connect(self.useralpha_toggled)
         self.absfile.toggled.connect(self.absfile_toggled)
 
-        hlayout = QFormLayout()
+        absLayout.addRow("Model", abstypeLayout)
         self.alpha = QLineEdit("", self)
-        hlayout.addRow("alpha [cm\u207B\u00B9]", self.alpha)
+        absLayout.addRow("alpha [cm\u207B\u00B9]", self.alpha)
 
         self.alphafile = QLineEdit("", self)
         self.browseBtn = QPushButton("Browse...")
         self.browseBtn.clicked.connect(self.browse)
-
-        hlayout.addRow("absorption file", self.alphafile)
-        hlayout.addWidget(self.browseBtn)
-        absLayout.addLayout(hlayout)
+        fileRow = QHBoxLayout()
+        fileRow.addWidget(self.alphafile)
+        fileRow.addWidget(self.browseBtn)
+        absLayout.addRow("Absorption file", fileRow)
 
         #=====================================================
         # Generation
         #=====================================================
-        genBox = QGroupBox("Manual Generation rate")
+        genBox = QGroupBox("Manual generation rate")
         genLayout = QVBoxLayout()
         genBox.setLayout(genLayout)
         layout.addWidget(genBox)
@@ -140,22 +179,28 @@ class BuilderBox(QWidget):
         genLayout.addWidget(self.man_gen)
         self.man_gen.toggled.connect(self.man_gen_toggled)
 
-        lbl = QLabel("Provide a number for uniform illumation, or a space-dependent function, or simply nothing for dark conditions. \nA single variable parameter is allowed and will be looped over during the simulation.")
+        lbl = QLabel("Provide a number for uniform illumination, or a "
+                     "space-dependent function, or simply nothing for dark "
+                     "conditions. A single variable parameter is allowed and "
+                     "will be looped over during the simulation.")
         lbl.setStyleSheet("qproperty-alignment: AlignJustify;")
         lbl.setWordWrap(True)
         genLayout.addWidget(lbl)
 
-        hlayout = QFormLayout()
+        genForm = QFormLayout()
         self.gen = QLineEdit("", self)
-        hlayout.addRow("Expression [cm\u207B\u00B3s\u207B\u00B9]", self.gen)
+        genForm.addRow("Expression [cm\u207B\u00B3s\u207B\u00B9]", self.gen)
         self.paramName = QLineEdit("", self)
-        hlayout.addRow("Paramater name", self.paramName)
+        genForm.addRow("Parameter name", self.paramName)
 
         self.gen.setEnabled(False)
         self.paramName.setEnabled(False)
 
-        genLayout.addLayout(hlayout)
+        genLayout.addLayout(genForm)
 
+        # Absorb spare vertical space at the bottom so the group boxes keep their
+        # natural height (top-aligned) instead of stretching and overlapping.
+        layout.addStretch()
 
 
     def builder2(self):
@@ -163,7 +208,7 @@ class BuilderBox(QWidget):
         self.tabLayout.addLayout(builderLayout)
 
         matBox = QGroupBox("Materials")
-        matBox.setMinimumWidth(400)
+        matBox.setMinimumWidth(360)
         vlayout = QVBoxLayout()
         matBox.setLayout(vlayout)
         builderLayout.addWidget(matBox)
@@ -213,6 +258,7 @@ class BuilderBox(QWidget):
         self.table.setRowCount(17)
         self.table.setColumnCount(2)
         header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setStretchLastSection(True)
         vlayout.addWidget(self.table)
 
@@ -240,7 +286,7 @@ class BuilderBox(QWidget):
 
         values = [mt[i] for i in self.rows]
         for idx, (val, unit) in enumerate(zip(values, self.units)):
-            self.table.setItem(idx, 0, QTableWidgetItem(str(val)))
+            self.table.setItem(idx, 0, make_cell_item(val))
             item = QTableWidgetItem(unit)
             item.setFlags(Qt.ItemIsEnabled)
             self.table.setItem(idx,1, item)
@@ -256,9 +302,8 @@ class BuilderBox(QWidget):
         # get params
         for row in range(17):
             item = self.table.item(row, 0)
-            txt = item.text()
             key = self.rows[row]
-            self.materials_list[idx][key] = float(txt)
+            self.materials_list[idx][key] = read_cell_value(item)
 
         self.box.addItem("Material " + str(self.matNumber + 1))
         self.box.setCurrentIndex(self.matNumber)
@@ -313,6 +358,7 @@ class BuilderBox(QWidget):
         self.ctable.setColumnCount(2)
         self.ctable.hide()
         cheader = self.ctable.horizontalHeader()
+        cheader.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         cheader.setStretchLastSection(True)
         dvlayout.addWidget(self.ctable)
         dvlayout.addStretch()
@@ -331,7 +377,7 @@ class BuilderBox(QWidget):
         self.units2 = ["eV", u"cm\u207B\u00B2", u"cm\u00B2", u"cm\u00B2", "NA"]
 
         for idx, (val, unit) in enumerate(zip(self.defectValues, self.units2)):
-            self.ctable.setItem(idx,0, QTableWidgetItem(val))
+            self.ctable.setItem(idx,0, make_cell_item(val))
             item = QTableWidgetItem(unit)
             item.setFlags(Qt.ItemIsEnabled)
             self.ctable.setItem(idx,1, item)
@@ -347,7 +393,7 @@ class BuilderBox(QWidget):
         self.loc.setText(mat['location'])
 
         for idx, (val, unit) in enumerate(zip(values, self.units)):
-            self.table.setItem(idx,0, QTableWidgetItem(str(val)))
+            self.table.setItem(idx,0, make_cell_item(val))
 
     # add new material
     def addMat(self):
@@ -360,8 +406,8 @@ class BuilderBox(QWidget):
         self.loc.clear()
 
         # 2. reinitialize doping
-        self.table.setItem(0,0, QTableWidgetItem('0.0'))
-        self.table.setItem(1,0, QTableWidgetItem('0.0'))
+        self.table.setItem(0,0, make_cell_item(0.0))
+        self.table.setItem(1,0, make_cell_item(0.0))
         self.table.show()
 
         self.matNumber = len(self.materials_list)
@@ -375,9 +421,8 @@ class BuilderBox(QWidget):
         # get params
         for row in range(17):
             item = self.table.item(row, 0)
-            txt = item.text()
             key = self.rows[row]
-            self.materials_list[idx][key] = float(txt)
+            self.materials_list[idx][key] = read_cell_value(item)
 
         # 3. Increment material number in combo box
         self.box.addItem("Material " + str(self.matNumber + 1))
@@ -400,9 +445,8 @@ class BuilderBox(QWidget):
         # get params
         for row in range(17):
             item = self.table.item(row, 0)
-            txt = item.text()
             key = self.rows[row]
-            self.materials_list[idx][key] = float(txt)
+            self.materials_list[idx][key] = read_cell_value(item)
 
         # disable save, enable remove and new buttons
         self.newButton.setEnabled(True)
@@ -441,7 +485,7 @@ class BuilderBox(QWidget):
         # View system
         #=====================================================
         box = QGroupBox("View system")
-        box.setMinimumWidth(400)
+        box.setMinimumWidth(340)
         vlayout = QVBoxLayout()
         box.setLayout(vlayout)
         layout3.addWidget(box)
@@ -466,7 +510,7 @@ class BuilderBox(QWidget):
             self.cloc.setText(defect['location'])
 
             for idx, (val, unit) in enumerate(zip(values, self.units2)):
-                self.ctable.setItem(idx,0, QTableWidgetItem(str(val)))
+                self.ctable.setItem(idx,0, make_cell_item(val))
                 item = QTableWidgetItem(unit)
 
     # add new defect
@@ -483,7 +527,7 @@ class BuilderBox(QWidget):
         # reinitialize table
         values = [mt[i] for i in self.rows2]
         for idx, (val, unit) in enumerate(zip(values, self.units2)):
-            self.ctable.setItem(idx,0, QTableWidgetItem(str(val)))
+            self.ctable.setItem(idx,0, make_cell_item(val))
         self.ctable.show()
 
         self.defectNumber = self.defects_list.__len__()
@@ -497,12 +541,8 @@ class BuilderBox(QWidget):
         # get params
         for row in range(5):
             item = self.ctable.item(row, 0)
-            txt = item.text()
             key = self.rows2[row]
-            try:
-                self.defects_list[idx][key] = float(txt)
-            except:
-                self.defects_list[idx][key] = txt
+            self.defects_list[idx][key] = read_cell_value(item)
 
         # add "defect number" to combo box
         self.defectBox.addItem("Defect " + str(self.defectNumber + 1))
@@ -524,12 +564,8 @@ class BuilderBox(QWidget):
         # get params
         for row in range(5):
             item = self.ctable.item(row, 0)
-            txt = item.text()
             key = self.rows2[row]
-            try:
-                self.defects_list[idx][key] = float(txt)
-            except:
-                self.defects_list[idx][key] = txt
+            self.defects_list[idx][key] = read_cell_value(item)
 
         # enable remove and new buttons
         self.defectButton.setEnabled(True)

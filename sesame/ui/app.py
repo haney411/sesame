@@ -53,7 +53,7 @@ def _exception_handler(type_, value, traceback_):
         msg = QMessageBox()
         msg.setWindowTitle("Sesame error")
         msg.setIcon(QMessageBox.Critical)
-        msg.setText("An error occured. More information in the following log.")
+        msg.setText("An error occurred. More information in the following log.")
         msg.setDetailedText(log)
         msg.setEscapeButton(QMessageBox.Ok)
         msg.exec_()
@@ -66,6 +66,12 @@ def main():
     if sys.platform == 'win32':
         appID = 'sesameGUI'
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(appID)
+
+    # Crisp text and icons on HiDPI/Retina displays. Must be set before the
+    # QApplication is created. (No-ops / always-on under Qt6, harmless here.)
+    for attr in ('AA_EnableHighDpiScaling', 'AA_UseHighDpiPixmaps'):
+        if hasattr(QtCore.Qt, attr):
+            QApplication.setAttribute(getattr(QtCore.Qt, attr))
 
     app = QApplication(sys.argv)
     app.setStyleSheet(_STYLESHEET)

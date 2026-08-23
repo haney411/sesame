@@ -81,7 +81,7 @@ class SimulationWorker(QObject):
 
         if solver.equilibrium is not None:
             self.logger.info("Equilibrium electrostatic potential obtained")
-            # Construct the solution dictionnary
+            # Construct the solution dictionary
             efn = np.zeros_like(solver.equilibrium)
             efp = np.zeros_like(solver.equilibrium)
             v = np.copy(solver.equilibrium)

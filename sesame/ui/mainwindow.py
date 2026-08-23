@@ -3,7 +3,7 @@
 # This file is part of Sesame. It is subject to the license terms in the file
 # LICENSE.rst found in the top-level directory of this distribution.
 
-from .system_tab import BuilderBox
+from .system_tab import BuilderBox, make_cell_item
 from .simulation_tab import Simulation
 from .analysis_tab import Analysis
 from .. import plotter
@@ -91,26 +91,37 @@ class Window(QMainWindow):
         self.setWindowTitle('Sesame')
         icon = absolute_path('resources'+os.path.sep+'logo-icon_sesame.png')
         QApplication.setWindowIcon(QIcon(icon))
-        # Create geomtry and center the window
-        self.setGeometry(0,0,1525,775)
-        windowFrame = self.frameGeometry()
-        screenCenter = QDesktopWidget().availableGeometry().center()
-        windowFrame.moveCenter(screenCenter)
-        self.move(windowFrame.topLeft())
+        # No fixed geometry: let the tab layouts size themselves and each tab is
+        # wrapped in a scroll area (see TableWidget), so controls are never
+        # clipped or overlapped on small screens. A sensible default size keeps
+        # the first launch usable; the window opens maximised.
+        self.resize(1280, 800)
 
         # Set window tabs
         self.table = TableWidget(self)
         self.setCentralWidget(self.table)
 
-        # Create and hide a dock for an IPython console
+        # Create and hide a dock for an IPython console. The in-process qtconsole
+        # kernel is the most version-fragile GUI component (plan 7): if it fails
+        # to construct on a given Qt / qtconsole / IPython combination, fall back
+        # to a placeholder so the rest of the GUI still works.
         self.dock = QDockWidget("  IPython console", self)
-        self.ipython = IPythonWidget(self)
-        self.dock.setWidget(self.ipython)
+        try:
+            self.ipython = IPythonWidget(self)
+            self.dock.setWidget(self.ipython)
+        except Exception:
+            self.ipython = None
+            placeholder = QLabel("IPython console unavailable in this environment.")
+            placeholder.setAlignment(Qt.AlignCenter)
+            placeholder.setWordWrap(True)
+            self.dock.setWidget(placeholder)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock)
         self.dock.hide()
 
-        # Show the interface
-        self.show()
+        # Show the interface maximised so the dense System tab has room to breathe
+        # without a fixed geometry (offscreen platforms fall back to the default
+        # size set above).
+        self.showMaximized()
 
     def setSystem(self, grid, materials, defects, gen, param, onesun, manual_generation, \
                   ill_monochromatic, ill_wavelength, ill_power, abs_usefile, abs_file, \
@@ -181,7 +192,7 @@ class Window(QMainWindow):
                       mat['Et'], mat['tau_e'], mat['tau_h'], mat['affinity'],\
                       mat['B'], mat['Cn'], mat['Cp']]
             for idx, (val, unit) in enumerate(zip(values, build.units)):
-                build.table.setItem(idx,0, QTableWidgetItem(str(val)))
+                build.table.setItem(idx,0, make_cell_item(val))
                 item = QTableWidgetItem(unit)
                 item.setFlags(Qt.ItemIsEnabled)
                 build.table.setItem(idx,1, item)
@@ -211,7 +222,7 @@ class Window(QMainWindow):
                             defect['sigma_e'], defect['sigma_h'],\
                             defect['Transition']]
             for idx, (val, unit) in enumerate(zip(defectValues, build.units2)):
-                build.ctable.setItem(idx,0, QTableWidgetItem(str(val)))
+                build.ctable.setItem(idx,0, make_cell_item(val))
                 item = QTableWidgetItem(unit)
                 item.setFlags(Qt.ItemIsEnabled)
                 build.ctable.setItem(idx,1, item)
@@ -576,6 +587,7 @@ class TableWidget(QWidget):
 
         self.layout = QHBoxLayout(self)
 
+
         # Initialize tab screen
         self.tabs = QTabWidget()
         self.tab1 = QWidget()
@@ -583,11 +595,12 @@ class TableWidget(QWidget):
         self.tab3 = QWidget()
         self.tabs.resize(300,200) 
 
-        # Add tabs
-        self.tabs.addTab(self.tab1,"System")
-        self.tabs.addTab(self.tab2,"Simulation")
-        self.tabs.addTab(self.tab3,"Analysis")
-        # Add tabs to widget        
+        # Add tabs, each wrapped in a scroll area so a small window shows a
+        # scrollbar instead of clipping or overlapping the controls.
+        self.tabs.addTab(self._scrolled(self.tab1), "System")
+        self.tabs.addTab(self._scrolled(self.tab2), "Simulation")
+        self.tabs.addTab(self._scrolled(self.tab3), "Analysis")
+        # Add tabs to widget
         self.layout.addWidget(self.tabs)
         self.setLayout(self.layout)
 
@@ -611,3 +624,17 @@ class TableWidget(QWidget):
         self.tab3Layout = QHBoxLayout(self.tab3)
         self.analysis = Analysis(self)
         self.tab3Layout.addWidget(self.analysis)
+
+    @staticmethod
+    def _scrolled(widget):
+        """Wrap a tab page in a resizable scroll area.
+
+        When the window is large enough nothing scrolls and the page looks
+        native; when it is too small a scrollbar appears instead of the controls
+        overlapping or being clipped.
+        """
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(widget)
+        return scroll
