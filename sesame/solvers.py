@@ -3,8 +3,14 @@
 # This file is part of Sesame. It is subject to the license terms in the file
 # LICENSE.rst found in the top-level directory of this distribution.
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 import numpy as np
 from . import analyzer
+
+if TYPE_CHECKING:
+    from .builder import Builder
 from .utils import save_sim
 
 from .analyzer import Analyzer
@@ -309,9 +315,10 @@ class Solver():
 
         return v
 
-    def solve(self, system,  compute='all', guess=None, tol=1e-6, periodic_bcs=True,\
-              maxiter=300, verbose=True, htp=1, *, errors='raise',
-              linesearch=True, res_tol=1e-6):
+    def solve(self, system: Builder, compute: str = 'all', guess: dict | None = None,
+              tol: float = 1e-6, periodic_bcs: bool = True, maxiter: int = 300,
+              verbose: bool = True, htp: int = 1, *, errors: str = 'raise',
+              linesearch: bool = True, res_tol: float = 1e-6) -> dict | None:
         """
         Solve the drift diffusion Poisson equation on a given discretized
         system out of equilibrium. If the equilibrium electrostatic potential is
@@ -812,9 +819,12 @@ class Solver():
             pending.pop()
         return result, v_now, None
 
-    def IVcurve(self, system, voltages, file_name, guess=None, tol=1e-6,
-                periodic_bcs=True, maxiter=300, verbose=True, htp=1, fmt='npz',
-                *, max_subdivisions=6, linesearch=True, res_tol=1e-6):
+    def IVcurve(self, system: Builder, voltages: np.ndarray, file_name: str,
+                guess: dict | None = None, tol: float = 1e-6,
+                periodic_bcs: bool = True, maxiter: int = 300, verbose: bool = True,
+                htp: int = 1, fmt: str = 'npz',
+                *, max_subdivisions: int = 6, linesearch: bool = True,
+                res_tol: float = 1e-6) -> np.ndarray:
         """
         Solve the Drift Diffusion Poisson equations for the voltages provided. The
         results are stored in files with ``.npz`` format by default (See below for
@@ -989,9 +999,11 @@ class Solver():
 _default_solver = Solver()
 
 
-def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
-          maxiter=300, verbose=True, htp=1, errors='raise', backend=None,
-          use_mumps=None, *, linesearch=True, res_tol=1e-6):
+def solve(system: Builder, compute: str = 'all', guess: dict | None = None,
+          tol: float = 1e-6, periodic_bcs: bool = True, maxiter: int = 300,
+          verbose: bool = True, htp: int = 1, errors: str = 'raise',
+          backend: str | None = None, use_mumps: bool | None = None,
+          *, linesearch: bool = True, res_tol: float = 1e-6) -> dict | None:
     """Module-level convenience wrapper around :meth:`Solver.solve`.
 
     Backed by a shared module-level :class:`Solver` so that the equilibrium
@@ -1009,9 +1021,12 @@ def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
         linesearch=linesearch, res_tol=res_tol)
 
 
-def IVcurve(system, voltages, file_name, guess=None, tol=1e-6, periodic_bcs=True,
-            maxiter=300, verbose=True, htp=1, fmt='npz', backend=None,
-            use_mumps=None, *, max_subdivisions=6, linesearch=True, res_tol=1e-6):
+def IVcurve(system: Builder, voltages: np.ndarray, file_name: str,
+            guess: dict | None = None, tol: float = 1e-6, periodic_bcs: bool = True,
+            maxiter: int = 300, verbose: bool = True, htp: int = 1, fmt: str = 'npz',
+            backend: str | None = None, use_mumps: bool | None = None,
+            *, max_subdivisions: int = 6, linesearch: bool = True,
+            res_tol: float = 1e-6) -> np.ndarray:
     """Module-level convenience wrapper around :meth:`Solver.IVcurve`.
 
     Backed by the same shared module-level :class:`Solver` as :func:`solve`

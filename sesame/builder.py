@@ -3,6 +3,10 @@
 # This file is part of Sesame. It is subject to the license terms in the file
 # LICENSE.rst found in the top-level directory of this distribution.
 
+from __future__ import annotations
+
+from typing import Callable
+
 from scipy.interpolate import InterpolatedUnivariateSpline as spline
 import numpy as np
 import scipy.constants as cts
@@ -148,7 +152,9 @@ class Builder():
     """
 
 
-    def __init__(self, xpts, ypts=np.zeros(1), input_length='cm', T=300, periodic=True):
+    def __init__(self, xpts: np.ndarray, ypts: np.ndarray = np.zeros(1),
+                 input_length: str = 'cm', T: float = 300,
+                 periodic: bool = True) -> None:
 
         self.scaling = Scaling(input_length, T)
         self.input_length = input_length
@@ -255,7 +261,7 @@ class Builder():
                       'dxbar': dxbar, 'dybar': dybar}
         return self._geom
 
-    def add_material(self, mat, location=lambda pos: True):
+    def add_material(self, mat: dict, location: Callable = lambda pos: True) -> None:
         """
         Add a material to the system.
 
@@ -359,8 +365,9 @@ class Builder():
 
         self.ni = np.sqrt(self.Nc * self.Nv) * np.exp(-self.Eg/2)
 
-    def add_defects(self, location, N, sigma_e, sigma_h=None, E=None,
-                    transition=(1,-1)):
+    def add_defects(self, location: list | float, N: float, sigma_e: float,
+                    sigma_h: float | None = None, E: float | None = None,
+                    transition: tuple = (1, -1)) -> None:
         """
         Add additional charges (for a grain boundary for instance) to the total
         charge of the system. These charges are distributed on a line.
@@ -452,7 +459,7 @@ class Builder():
         s, _ = get_sites(self, location)
         self.rho[s] = self.rho[s] + density / self.scaling.density
 
-    def add_donor(self, density, location=lambda pos: True):
+    def add_donor(self, density: float, location: Callable = lambda pos: True) -> None:
         """
         Add donor dopants to the system.
 
@@ -468,7 +475,7 @@ class Builder():
         """
         self.doping_profile(density, location)
 
-    def add_acceptor(self, density, location=lambda pos: True):
+    def add_acceptor(self, density: float, location: Callable = lambda pos: True) -> None:
         """
         Add acceptor dopants to the system.
 
@@ -484,7 +491,7 @@ class Builder():
         """
         self.doping_profile(-density, location)
 
-    def generation(self, f, args=[]):
+    def generation(self, f: Callable | np.ndarray, args: list = []) -> None:
         """
         Distribution of generated carriers.
 
@@ -526,7 +533,8 @@ class Builder():
 
 
 
-    def contact_S(self, Scn_left, Scp_left, Scn_right, Scp_right):
+    def contact_S(self, Scn_left: float, Scp_left: float,
+                  Scn_right: float, Scp_right: float) -> None:
         """
         Create the lists of recombination velocities that define the charge
         collection at the contacts out of equilibrium.
@@ -549,7 +557,9 @@ class Builder():
         self.Scp = [Scp_left / self.scaling.velocity, 
                     Scp_right / self.scaling.velocity]
 
-    def contact_type(self, left_contact, right_contact, left_wf=None, right_wf=None):
+    def contact_type(self, left_contact: str, right_contact: str,
+                     left_wf: float | None = None,
+                     right_wf: float | None = None) -> None:
         """
         Define the boundary conditions for the contacts at thermal equilibrium.
         'Ohmic' or 'Schottky' impose a value of the electrostatic potential,

@@ -3,8 +3,14 @@
 # This file is part of Sesame. It is subject to the license terms in the file
 # LICENSE.rst found in the top-level directory of this distribution.
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from scipy.interpolate import InterpolatedUnivariateSpline as spline, RegularGridInterpolator
 from .utils import Bresenham, get_indices
+
+if TYPE_CHECKING:
+    from .builder import Builder
 from .observables import *
 from .defects import defectsF
 
@@ -37,7 +43,7 @@ class Analyzer():
         'efp', and/or 'v'.
     """
 
-    def __init__(self, sys, data):
+    def __init__(self, sys: Builder, data: dict) -> None:
         self.sys = sys
         self.v = data['v']
 
@@ -57,7 +63,7 @@ class Analyzer():
         self.sites = np.arange(sys.nx*sys.ny, dtype=int)
 
     @staticmethod
-    def line(system, p1, p2):
+    def line(system: Builder, p1: tuple, p2: tuple) -> tuple:
         """
         Compute the path and sites between two points.
 
@@ -141,7 +147,7 @@ class Analyzer():
         if show:
             plt.show()
 
-    def electron_density(self, location=None):
+    def electron_density(self, location: tuple | None = None) -> np.ndarray:
         """
         Compute the electron density across the system or on a line defined by two points.
 
@@ -168,7 +174,7 @@ class Analyzer():
         n = get_n(self.sys, self.efn, self.v, sites)
         return n
 
-    def hole_density(self, location=None):
+    def hole_density(self, location: tuple | None = None) -> np.ndarray:
         """
         Compute the hole density across the system or  on a line defined by two points.
 
@@ -331,7 +337,7 @@ class Analyzer():
         return srh + radiative + auger + defects
 
 
-    def electron_current(self, component='x', location=None):
+    def electron_current(self, component: str = 'x', location: tuple | None = None) -> np.ndarray:
         """
         Compute the electron current either by component (x or y) across the
         entire system, or on a line defined by two points.
@@ -367,7 +373,7 @@ class Analyzer():
                 jn = get_jn(self.sys, self.efn, self.v, sites, sites+Nx, dy)
         return jn
 
-    def hole_current(self, component='x', location=None):
+    def hole_current(self, component: str = 'x', location: tuple | None = None) -> np.ndarray:
         """
         Compute the hole current either by component (x or y) across the entire
         system, or on a line defined by two points.
@@ -629,7 +635,7 @@ class Analyzer():
         return JD
 
 
-    def full_current(self):
+    def full_current(self) -> float:
         """
         Compute the steady state current in 1D and 2D.
 
