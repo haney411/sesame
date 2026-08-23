@@ -44,10 +44,15 @@ from conftest import DATA_DIR
 SNAPSHOT = os.path.join(DATA_DIR, "gb_delta_snapshot.npz")
 
 # Tolerances. The single-level path is pure vectorized numpy (elementwise exp /
-# multiply), reproducible to well within this bound across platforms; the
-# continuum path integrates with scipy.integrate.quad, so it is only reproducible
-# to quadrature noise (plan-5 is the *only* thing allowed to re-anchor it, via its
-# documented equivalence step).
+# multiply), reproducible to well within this bound across platforms. The
+# continuum path is now a fixed-order Gauss-Legendre rule (plan-5 default,
+# sesame.defects.INTEGRATION_METHOD='gauss') -- also deterministic numpy, so it
+# is likewise reproducible; the looser bound only allows for cross-platform
+# leggauss/exp rounding over the near-mid-gap analytic state, whose recombination
+# terms (r, dr_*) are a near-exact np-ni2 cancellation (magnitude ~1e-16). Plan-5
+# re-anchored the ct_ arrays from the old scipy.integrate.quad path to gauss with
+# owner sign-off (quad was measured to under-resolve the dimensionless-energy
+# integrand; see plans/plan-5-execution-report.md and tests/test_continuum_quadrature.py).
 TOL_SINGLE = 1e-12
 TOL_CONTINUUM = 1e-9
 
@@ -94,7 +99,8 @@ def build_single_level_system():
 def build_continuum_system():
     """Small 2D system with a continuum-DOS grain boundary (E=None)."""
     sys = _base_system()
-    # E=None -> the source terms are integrated over the gap with quad.
+    # E=None -> the source terms are integrated over the gap (Gauss-Legendre by
+    # default; the retained 'quad' path integrates the same formulas adaptively).
     sys.add_defects([_GB_P1, _GB_P2], 1e14, 1e-15, E=None, transition=(1, -1))
     return sys
 
