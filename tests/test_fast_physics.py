@@ -28,7 +28,7 @@ import sesame
 from sesame.solvers import Solver
 
 # git SHA whose numerics produced the REFERENCE values below (pre plan-4/5/6).
-REFERENCE_SHA = "0aef23a"   # feat/test-suite: master + manual-sweep equilibrium fix
+REFERENCE_SHA = "774490b"   # feat/continuum-defects: plan-5 gauss continuum default
 # Relative tolerance for the frozen currents. These solves are deterministic, so
 # on the same platform the match is exact. Across platforms (different BLAS /
 # SuperLU / libm) a converged current can drift slightly; if a CI leg flakes
@@ -264,7 +264,9 @@ def _run(name):
 # --------------------------------------------------------------------------- #
 # Frozen regression references (generated on REFERENCE_SHA). See module docstring.
 # --------------------------------------------------------------------------- #
-# generated on git 0aef23a (feat/test-suite: master + manual-sweep equilibrium fix)
+# generated on git 774490b (feat/continuum-defects: plan-5 gauss continuum default).
+# Only fast_cont_2d_grain_boundary changed vs 0aef23a (quad -> gauss continuum
+# default, ~4e-7 relative, below REL_TOL); the other eight are byte-identical.
 REFERENCE = {
     'fast1_1d_variable_EDOS_gap': np.array([2.908623086771387e-11, 2.7262905012647477e-11, -6.871942248101818e-10]),
     'fast2_1d_variable_epsilon': np.array([3.669079299668469e-11, 3.4679264514287027e-11, -3.3736451474510276e-09]),
@@ -274,7 +276,7 @@ REFERENCE = {
     'fast6_2d_variable_epsilon_periodic': np.array([2.484308960283739e-07, 2.3607073026182442e-07, 1.5393994361719621e-07]),
     'fast7_2d_variable_gap_pillars_abrupt': np.array([2.412746297917448e-07, -7.010517986481342e-08, -0.0003927179136940296]),
     'fast8_2d_variable_gap_pillars_periodic': np.array([2.5150351245769116e-07, -1.8293750617699593e-07, -0.00043253832565462924]),
-    'fast_cont_2d_grain_boundary': np.array([-2.1161517972076485e-11, -7.648481065046709e-10]),
+    'fast_cont_2d_grain_boundary': np.array([-2.1161516882352397e-11, -7.648477737039088e-10]),
 }
 
 
