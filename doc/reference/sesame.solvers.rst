@@ -7,30 +7,48 @@ Sesame offers several solvers to address quickly specific problems (equilibrium
 potential, IV curve) without having to manage a cumbersome machinery to get to
 the solution.
 
-:mod:`sesame.solvers.default` -- Default solver
------------------------------------------------
+Convenience functions
+---------------------
 
-The functions below belong to the default solver `sesame.solvers.default` which
-is created upon loading sesame. We made these functions available once sesame is
-loaded making the solver completely transparent for the user. The solver stores
-the equilibrium potential of the system as soon as it has been computed.
+The functions below are re-exported at the top level as `sesame.solve` and
+`sesame.IVcurve`, so the solver is transparent for the user. They are backed by
+a single module-level :class:`~sesame.solvers.Solver` instance, which stores the
+equilibrium potential of the system as soon as it has been computed and reuses
+it across a manual bias sweep on the same system (the system is fingerprinted so
+a stale equilibrium is never reused for a different system).
 
 .. module:: sesame.solvers
-.. module:: sesame.solvers.default
 
 .. autosummary::
    :toctree: generated/
 
    solve
    IVcurve
+   set_verbosity
+
+
+Exceptions
+----------
+
+The solver raises typed exceptions on failure (see :meth:`Solver.solve`); all
+subclass :class:`SesameError`.
+
+.. autosummary::
+   :toctree: generated/
+
+   SesameError
+   ConvergenceError
+   LinearSolverError
+   ValidationError
 
 
 Creating  another solver
 ------------------------
 
 Making another solver is done by creating an instance of the
-`sesame.solvers.Solver` class. This can be used to turn off the use of the MUMPS
-library even when the library is available.
+:class:`sesame.solvers.Solver` class. This is the place to pin a particular
+linear-solver ``backend`` (``'mumps'``, ``'umfpack'``, ``'pardiso'`` or
+``'superlu'``) instead of the default auto-selection.
 
 .. toctree::
    :maxdepth: 1

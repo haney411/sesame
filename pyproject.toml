@@ -40,6 +40,10 @@ dynamic = ["version"]
 gui = ["matplotlib>=3.5", "PyQt5>=5.15", "qtconsole>=5.4", "ipython"]
 plot = ["matplotlib>=3.5"]
 test = ["pytest", "pytest-timeout"]
+# Documentation build toolchain (Sphinx + numpydoc). math is rendered with the
+# bundled sphinx.ext.mathjax, so no LaTeX/dvipng install is needed. Build with
+# `pip install -e .[plot,docs]` then `make -C doc html` (see .readthedocs.yaml).
+docs = ["sphinx>=7", "numpydoc>=1.6"]
 
 [project.urls]
 Homepage = "https://github.com/usnistgov/sesame"

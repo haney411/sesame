@@ -27,14 +27,19 @@ From `sesame.plotter`
    plot
    plot_line_defects
 
-.. currentmodule:: sesame.solvers.default
+.. currentmodule:: sesame.solvers
 
-From `sesame.solvers.default`
------------------------------
+From `sesame.solvers`
+---------------------
 .. autosummary::
 
    solve
    IVcurve
+   set_verbosity
+   SesameError
+   ConvergenceError
+   LinearSolverError
+   ValidationError
 
 .. currentmodule:: sesame.analyzer
 

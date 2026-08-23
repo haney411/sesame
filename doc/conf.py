@@ -35,10 +35,13 @@ sys.path.insert(0, os.path.abspath('../sesame/'))
 extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.todo',
-    'sphinx.ext.imgmath',
+    # Render math client-side with MathJax: it needs no local LaTeX/dvipng
+    # toolchain, so the build is warning-clean on a bare machine and on
+    # readthedocs (the old 'sphinx.ext.imgmath' required a LaTeX install).
+    'sphinx.ext.mathjax',
     'sphinx.ext.autosummary',
     'sphinx.ext.viewcode',
-    'numpydoc', 
+    'numpydoc',
 ]
 
 autosummary_generate = True
@@ -82,7 +85,7 @@ version = version_info['__version__']
 #
 # This is also used if you do content translation via gettext catalogs.
 # Usually you set "language" from the command line for these cases.
-language = None
+language = 'en'
 
 # There are two options for replacing |today|: either, you set today to some
 # non-false value, then it is used:
