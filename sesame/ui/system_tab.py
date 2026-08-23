@@ -10,8 +10,45 @@ from PyQt5.QtCore import *
 
 import numpy as np
 
+from ast import literal_eval as ev
+
 from .plotbox import *
-from .common import parseSettings, slotError
+from .common import (parseSettings, slotError, parseGrid,
+                     attach_number_validator, attach_expression_check)
+
+
+def grid_axis_stats(text):
+    """Node count, minimum spacing and worst adjacent-segment ratio for one axis.
+
+    ``text`` is the legacy tuple-string (in cm), e.g.
+    ``"(0,.2e-4,30),(0.2e-4,1.4e-4,50)"``. Returns ``None`` when the text is
+    empty or cannot be parsed (the caller shows nothing / the red border handles
+    the error). The ratio flags meshes whose cell size jumps sharply between
+    adjacent segments, which hurts convergence.
+    """
+    text = text.strip()
+    if text == "":
+        return None
+    try:
+        grid = ev(text)
+        pts = parseGrid(grid)
+        nodes = int(pts.size)
+        if nodes < 2:
+            return {"nodes": nodes, "min_spacing": None, "max_ratio": None}
+        diffs = np.diff(pts)
+        min_spacing = float(np.min(np.abs(diffs)))
+        # Per-segment nominal spacing to compare adjacent regions.
+        regions = grid if isinstance(grid[0], tuple) else (grid,)
+        spacings = [abs(r[1] - r[0]) / max(r[2] - 1, 1) for r in regions]
+        max_ratio = 1.0
+        for a, b in zip(spacings, spacings[1:]):
+            lo, hi = sorted((a, b))
+            if lo > 0:
+                max_ratio = max(max_ratio, hi / lo)
+        return {"nodes": nodes, "min_spacing": min_spacing,
+                "max_ratio": max_ratio}
+    except Exception:
+        return None
 
 
 def fmt_value(val):
@@ -88,6 +125,8 @@ class BuilderBox(QWidget):
         self.g1 = QLineEdit()
         self.g2 = QLineEdit()
         self.g3 = QLineEdit()
+        attach_expression_check(self.g1)
+        attach_expression_check(self.g2)
         h1 = QHBoxLayout()
         h1.addWidget(self.g1)
         h1.addWidget(QLabel("cm"))
@@ -100,6 +139,16 @@ class BuilderBox(QWidget):
 
         gridLayout.addRow("Grid x-axis", h1)
         gridLayout.addRow("Grid y-axis", h2)
+
+        # Live meshing summary: node counts, minimum spacing and a warning when
+        # adjacent segments differ in cell size by more than 5x (a convergence
+        # hazard). Updated as the user types.
+        self.gridSummary = QLabel("")
+        self.gridSummary.setWordWrap(True)
+        self.gridSummary.setStyleSheet("color: gray;")
+        gridLayout.addRow(self.gridSummary)
+        self.g1.textChanged.connect(self.update_grid_summary)
+        self.g2.textChanged.connect(self.update_grid_summary)
 
         gridBox.setLayout(gridLayout)
         layout.addWidget(gridBox)
@@ -130,8 +179,10 @@ class BuilderBox(QWidget):
 
         illLayout.addRow("Source", illtypeLayout)
         self.wavelength = QLineEdit("", self)
+        attach_number_validator(self.wavelength, allow_empty=True, bottom=0.0)
         illLayout.addRow("Wavelength [nm]", self.wavelength)
         self.power = QLineEdit("", self)
+        attach_number_validator(self.power, allow_empty=True, bottom=0.0)
         illLayout.addRow("Power [W cm\u207B\u00B2]", self.power)
 
         #=====================================================
@@ -157,6 +208,7 @@ class BuilderBox(QWidget):
 
         absLayout.addRow("Model", abstypeLayout)
         self.alpha = QLineEdit("", self)
+        attach_number_validator(self.alpha, allow_empty=True, bottom=0.0)
         absLayout.addRow("alpha [cm\u207B\u00B9]", self.alpha)
 
         self.alphafile = QLineEdit("", self)
@@ -189,6 +241,7 @@ class BuilderBox(QWidget):
 
         genForm = QFormLayout()
         self.gen = QLineEdit("", self)
+        attach_expression_check(self.gen)
         genForm.addRow("Expression [cm\u207B\u00B3s\u207B\u00B9]", self.gen)
         self.paramName = QLineEdit("", self)
         genForm.addRow("Parameter name", self.paramName)
@@ -241,6 +294,7 @@ class BuilderBox(QWidget):
         # Location
         locLayout = QHBoxLayout()
         self.loc = QLineEdit("", self)
+        attach_expression_check(self.loc)
         self.lbl = QLabel("Location")
         locLayout.addWidget(self.lbl)
         locLayout.addWidget(self.loc)
@@ -251,6 +305,14 @@ class BuilderBox(QWidget):
         self.ex.setStyleSheet("qproperty-alignment: AlignJustify;")
         self.ex.setWordWrap(True)
         vlayout.addWidget(self.ex)
+
+        # Doping guidance (B.4): the N_D / N_A rows are the top two table rows.
+        doping_hint = QLabel("Doping: set N_D > 0 for an n-type region and "
+                             "N_A > 0 for a p-type region. Create one material "
+                             "entry per doped region.")
+        doping_hint.setWordWrap(True)
+        doping_hint.setStyleSheet("color: gray;")
+        vlayout.addWidget(doping_hint)
 
 
         # Table for material parameters
@@ -271,6 +333,11 @@ class BuilderBox(QWidget):
         columns = ("Value", "Unit")
         self.table.setVerticalHeaderLabels(self.rows)
         self.table.setHorizontalHeaderLabels(columns)
+        # Inline doping tooltips on the N_D / N_A row headers.
+        self.table.verticalHeaderItem(0).setToolTip(
+            "Donor density: set > 0 for an n-type region.")
+        self.table.verticalHeaderItem(1).setToolTip(
+            "Acceptor density: set > 0 for a p-type region.")
 
         self.units = [u"cm\u207B\u00B3", u"cm\u207B\u00B3",\
                  u"cm\u207B\u00B3", u"cm\u207B\u00B3", "eV", "NA", "NA", "NA",
@@ -345,6 +412,7 @@ class BuilderBox(QWidget):
 
         self.clocLayout = QHBoxLayout()
         self.cloc = QLineEdit("(x1, y1), (x2, y2)")
+        attach_expression_check(self.cloc)
         self.clbl = QLabel("Location")
         self.clocLayout.addWidget(self.clbl)
         self.clocLayout.addWidget(self.cloc)
@@ -639,6 +707,25 @@ class BuilderBox(QWidget):
         ##########################  UPDATE THIS  #############################        
         
         return settings
+
+    def update_grid_summary(self):
+        """Refresh the meshing summary label from the current grid text (B.2)."""
+        parts = []
+        warn = False
+        for axis, edit in (("x", self.g1), ("y", self.g2)):
+            stats = grid_axis_stats(edit.text())
+            if stats is None:
+                continue
+            piece = "{0}: {1} nodes".format(axis, stats["nodes"])
+            if stats["min_spacing"] is not None:
+                piece += ", min spacing {0:.3g} cm".format(stats["min_spacing"])
+            if stats["max_ratio"] is not None and stats["max_ratio"] > 5:
+                piece += "  ⚠ adjacent-segment spacing ratio {0:.1f}× " \
+                         "(>5× can hurt convergence)".format(stats["max_ratio"])
+                warn = True
+            parts.append(piece)
+        self.gridSummary.setText("\n".join(parts))
+        self.gridSummary.setStyleSheet("color: #b00000;" if warn else "color: gray;")
 
     def browse(self):
         dialog = QFileDialog()

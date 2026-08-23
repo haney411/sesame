@@ -6,6 +6,7 @@
 from .. import Builder
 from ..builder import MATERIAL_KEYS
 from .. utils import isfloat
+import ast
 from ast import literal_eval as ev
 from scipy.interpolate import interp1d
 import numpy as np
@@ -14,10 +15,96 @@ import traceback
 import types
 from functools import wraps
 from PyQt5 import QtCore
+from PyQt5.QtGui import QDoubleValidator
 from PyQt5.QtWidgets import QMessageBox
 import os.path
 
 import matplotlib.pyplot as plt
+
+
+# Names a location / generation expression may reference. This is a UX guardrail
+# for early, comprehensible failure -- NOT a security sandbox (a determined user
+# can still escape a restricted eval). See plan-7 Phase B.3.
+SAFE_EVAL_NAMES = {"np": np, "abs": abs, "min": min, "max": max, "exp": np.exp,
+                   "sqrt": np.sqrt, "pi": np.pi}
+
+
+def restricted_eval(expr, local_names):
+    """eval(expr) with builtins stripped and only SAFE_EVAL_NAMES + local_names.
+
+    UX guardrail only (comprehensible failure on typos), not a security boundary.
+    """
+    env = dict(SAFE_EVAL_NAMES)
+    env.update(local_names)
+    return eval(expr, {"__builtins__": {}}, env)
+
+
+def is_valid_expression(text, names=()):
+    """True if ``text`` parses as a single Python expression.
+
+    Used to flag a field (red border) the moment a typo makes the expression
+    unparseable, instead of waiting for a traceback at run time. An empty string
+    is treated as valid (it means 'no restriction' / 'dark').
+    """
+    text = text.strip()
+    if text == "":
+        return True
+    try:
+        ast.parse(text, mode="eval")
+        return True
+    except SyntaxError:
+        return False
+
+
+_INVALID_STYLE = "QLineEdit { border: 1px solid red; }"
+
+
+def attach_number_validator(lineedit, allow_empty=True, bottom=None, top=None):
+    """Restrict a QLineEdit to real numbers and flag invalid content in red.
+
+    Accepts scientific notation (``1e17``, ``1.5``). Non-numeric keystrokes are
+    rejected outright by the validator; a partial/out-of-range/empty-when-required
+    value gets a red border and an explanatory tooltip, so a bad entry is caught
+    at typing time rather than as a traceback when the simulation runs.
+    """
+    validator = QDoubleValidator(lineedit)
+    validator.setNotation(QDoubleValidator.ScientificNotation)
+    if bottom is not None:
+        validator.setBottom(bottom)
+    if top is not None:
+        validator.setTop(top)
+    lineedit.setValidator(validator)
+
+    def _mark():
+        text = lineedit.text().strip()
+        if text == "":
+            ok = allow_empty
+        else:
+            try:
+                val = float(text)
+                ok = ((bottom is None or val >= bottom)
+                      and (top is None or val <= top))
+            except ValueError:
+                ok = False
+        lineedit.setStyleSheet("" if ok else _INVALID_STYLE)
+        if ok:
+            lineedit.setToolTip("")
+        else:
+            lineedit.setToolTip("Enter a number (e.g. 1e17 or 1.5).")
+
+    lineedit.textChanged.connect(lambda _=None: _mark())
+    _mark()
+    return validator
+
+
+def attach_expression_check(lineedit, names=()):
+    """Flag a QLineEdit red when its text is not a parseable Python expression."""
+    def _mark():
+        ok = is_valid_expression(lineedit.text(), names)
+        lineedit.setStyleSheet("" if ok else _INVALID_STYLE)
+        lineedit.setToolTip("" if ok else "This is not a valid expression.")
+    lineedit.textChanged.connect(lambda _=None: _mark())
+    _mark()
 
 
 def slotError(*args):
@@ -66,6 +153,7 @@ def parseGrid(grid):
 def parseLocation(location, dimension):
     # return a lambda function defining a region
     # 0. check if string is empty
+    original = location
     if location == "": # a single material
         function = lambda pos: True
     else:
@@ -75,8 +163,19 @@ def parseLocation(location, dimension):
         elif dimension == 2:
             location = location.replace("x", "pos[0]")
             location = location.replace("y", "pos[1]")
-        # 2. define function
-        function = lambda pos: eval(location)
+        # 2. define function. The expression is evaluated in a restricted
+        # namespace (no builtins): a UX guardrail for a comprehensible error on
+        # a typo, not a security sandbox (see restricted_eval / plan-7 B.3). A
+        # bad expression raises a plain ValueError so the GUI surfaces it in the
+        # log pane instead of a NameError/SyntaxError traceback.
+        def function(pos):
+            try:
+                return restricted_eval(location, {"pos": pos})
+            except Exception as exc:
+                raise ValueError(
+                    "The location expression {0!r} could not be evaluated "
+                    "({1}). Use x and y (positions in cm), e.g. 'x < 1e-4'."
+                    .format(original, exc))
     return function
 
 

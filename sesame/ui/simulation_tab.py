@@ -9,13 +9,14 @@ from PyQt5.QtCore import *
  
 import os
 import sys
-import numpy as np 
+import numpy as np
 import logging
 from ast import literal_eval as ev
 from io import StringIO
 import traceback
 
-from .common import parseSettings
+import sesame
+from .common import parseSettings, attach_number_validator
 from .sim import SimulationWorker
 
 
@@ -139,6 +140,12 @@ class Simulation(QWidget):
         self.g9 = QLineEdit("", self)
         self.g8.setDisabled(True)
         self.g9.setDisabled(True)
+        # recombination velocities must be non-negative numbers; work functions
+        # (g8/g9) may be blank when the contact is not Schottky.
+        for w in (self.g4, self.g5, self.g6, self.g7):
+            attach_number_validator(w, allow_empty=False, bottom=0.0)
+        for w in (self.g8, self.g9):
+            attach_number_validator(w, allow_empty=True)
         BCform.addRow("Electron recombination velocity in x=0 [cm/s]", self.g4)
         BCform.addRow("Hole recombination velocity in x=0 [cm/s]", self.g5)
         BCform.addRow("Metal work function [eV]", self.g8)
@@ -186,6 +193,7 @@ class Simulation(QWidget):
         self.ramp = QSpinBox()
         self.ramp.singleStep()
         self.algoPrecision = QLineEdit("1e-6", self)
+        attach_number_validator(self.algoPrecision, allow_empty=False, bottom=0.0)
         self.algoSteps = QSpinBox(self)
         self.algoSteps.setMinimum(1)
         self.algoSteps.setMaximum(1000)
@@ -218,6 +226,7 @@ class Simulation(QWidget):
         self.radioLayout2.addWidget(self.noIterative)
         self.form2.addRow("Iterative solver", self.radioLayout2)
         self.iterPrecision = QLineEdit("1e-6", self)
+        attach_number_validator(self.iterPrecision, allow_empty=False, bottom=0.0)
         self.form2.addRow("Iterative solver precision", self.iterPrecision)
         self.htpy = QSpinBox(self)
         self.htpy.setMinimum(1)
@@ -432,6 +441,21 @@ class Simulation(QWidget):
             msg.setText("The working directory is either not set properly or is not writable.")
             msg.setEscapeButton(QMessageBox.Ok)
             msg.exec_()
+            return
+
+        except (sesame.SesameError, ValueError) as e:
+            # Input / validation problems raised while building the system
+            # (bad material value, uncovered region, unknown contact type,
+            # non-numeric field, ...) carry a plain-English message from plan-2.
+            # Show that in the log pane and a simple dialog -- no traceback.
+            self.logger.error(str(e))
+            msg = QMessageBox()
+            msg.setWindowTitle("Invalid settings")
+            msg.setIcon(QMessageBox.Warning)
+            msg.setText(str(e))
+            msg.setEscapeButton(QMessageBox.Ok)
+            msg.exec_()
+            self.brun.setEnabled(True)
             return
 
         except Exception:

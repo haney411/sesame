@@ -11,6 +11,7 @@ import logging
 import sesame
 from ..solvers import Solver
 from .. utils import save_sim
+from .common import SAFE_EVAL_NAMES
 from scipy.io import savemat
 
 
@@ -101,11 +102,16 @@ class SimulationWorker(QObject):
             self.logger.info("Nonequilibrium calculation starting now")
 
             if generation != "" and self.use_manual_g is True:
-                # create callable 
+                # create callable. Restricted namespace (no builtins): a UX
+                # guardrail for a clear error on a typo, not a security sandbox.
+                # SAFE_EVAL_NAMES must go in the lambda's globals so its body can
+                # resolve np/exp/... (eval locals are not visible inside a lambda).
+                _env = {"__builtins__": {}}
+                _env.update(SAFE_EVAL_NAMES)
                 if system.dimension == 1:
-                    f = eval('lambda x:' + generation)
+                    f = eval('lambda x:' + generation, _env)
                 elif system.dimension == 2:
-                    f = eval('lambda x, y:' + generation)
+                    f = eval('lambda x, y:' + generation, _env)
                 # update generation rate of the system
                 try:
                     system.generation(f)
@@ -198,11 +204,13 @@ class SimulationWorker(QObject):
             for idx, p in enumerate(loopValues):
                 # give the named parameter its value
                 self.logger.info("Parameter value: {0} = {1}".format(paramName, p))
-                # create callable 
+                # create callable (restricted namespace, see the voltage loop)
+                _env = {"__builtins__": {}}
+                _env.update(SAFE_EVAL_NAMES)
                 if system.dimension == 1:
-                    f = eval('lambda x, {0}:'.format(paramName) + generation)
+                    f = eval('lambda x, {0}:'.format(paramName) + generation, _env)
                 elif system.dimension == 2:
-                    f = eval('lambda x, y, {0}:'.format(paramName) + generation)
+                    f = eval('lambda x, y, {0}:'.format(paramName) + generation, _env)
                 # update generation rate of the system
                 try:
                     system.generation(f, args=(p,))
