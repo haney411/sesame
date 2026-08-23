@@ -10,26 +10,19 @@ from .utils import save_sim
 
 from .analyzer import Analyzer
 
-import scipy.sparse.linalg as lg
-from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse import csc_matrix
 from .getFandJ_eq import getFandJ_eq
 from .getF import getF
 from .jacobian import getJ
+from .linalg import get_backend, SuperLUBackend
 
 import hashlib
+import warnings
 import logging
 logger = logging.getLogger(__name__)
 
 __all__ = ['solve', 'IVcurve', 'set_verbosity', 'SesameError',
            'ConvergenceError', 'LinearSolverError', 'ValidationError']
-
-# check if MUMPS is available
-mumps_available = False
-try:
-    from . import mumps
-    mumps_available = True
-except:
-    pass
 
 
 class SesameError(Exception):
@@ -149,9 +142,15 @@ class Solver():
 
     Parameters
     ----------
-    use_mumps: boolean
-        Flag for the use of the MUMPS library if available. The flag is set to
-        True by default. If the MUMPS library is absent, the flag has no effect.
+    backend: str or None
+        Linear-solver backend: ``'mumps'``, ``'umfpack'``, ``'pardiso'``,
+        ``'superlu'``, or ``None`` (default) to auto-select the fastest one
+        available (MUMPS > UMFPACK > PARDISO > SuperLU). SuperLU (scipy) is
+        always available. Selection is lazy, at the first solve.
+    use_mumps: boolean, optional
+        Deprecated. ``True`` maps to ``backend=None`` (auto, which prefers
+        MUMPS), ``False`` maps to ``backend='superlu'``. Use ``backend``
+        instead.
 
     Attributes
     ----------
@@ -159,11 +158,50 @@ class Solver():
         Electrostatic potential computed at thermal equilibrium.
     """
 
-    def __init__(self, use_mumps=True):
+    def __init__(self, use_mumps=None, backend=None):
         self.equilibrium = None
-        self.use_mumps = use_mumps
         # fingerprint of the system the cached equilibrium belongs to (B7)
         self._eq_fingerprint = None
+        # Linear-solver backend: preference string (or None=auto) plus the lazily
+        # instantiated backend object (selected at first solve).
+        self.backend = None
+        self._backend_obj = None
+        self.set_backend_preference(backend=backend, use_mumps=use_mumps)
+
+    def set_backend_preference(self, backend=None, use_mumps=None):
+        """Set the linear-solver backend preference (see :class:`Solver`).
+
+        ``use_mumps`` is accepted for backward compatibility and emits a
+        ``DeprecationWarning``. Changing the preference invalidates the cached
+        backend so the next solve re-selects.
+        """
+        if use_mumps is not None:
+            warnings.warn(
+                "Solver's use_mumps argument is deprecated; use "
+                "backend='mumps'|'umfpack'|'pardiso'|'superlu'|None instead.",
+                DeprecationWarning, stacklevel=2)
+            if backend is None:
+                backend = None if use_mumps else 'superlu'
+        if backend != self.backend:
+            self.backend = backend
+            self._backend_obj = None  # force re-selection at next solve
+
+    def _ensure_backend(self, ndof):
+        # Lazily select the linear-solver backend (once per Solver, or again if
+        # the preference changed). Kept out of import time so a bare
+        # ``import sesame`` never probes optional dependencies.
+        if self._backend_obj is None:
+            self._backend_obj = get_backend(self.backend)
+            logger.info("linear solver backend: %s", self._backend_obj.name)
+            if (self.backend is None
+                    and isinstance(self._backend_obj, SuperLUBackend)
+                    and ndof >= 50000):
+                # Auto fell back to SuperLU because nothing faster was
+                # importable; on a big system that leaves a large speedup on
+                # the table. (Replaces the old silent bare-except MUMPS probe.)
+                logger.info("install python-mumps (conda-forge) for a "
+                            "~3-5x speedup on large 2D systems")
+        return self._backend_obj
 
     def _system_fingerprint(self, system):
         # Cheap content hash of the quantities that determine the equilibrium
@@ -388,30 +426,37 @@ class Solver():
 
 
     def _sparse_solver(self, J, f):
-        spsolve = lg.spsolve
-        if self.use_mumps and mumps_available: 
-            spsolve = mumps.spsolve
-        else:
-            J = J.tocsr()
-        dx = spsolve(J, f)
-        return dx
+        # Delegate to the selected backend. Any numerical failure (e.g. a
+        # singular Jacobian raised by the factorization) becomes a
+        # LinearSolverError so the failure contract (errors='ignore' -> None,
+        # IVcurve continues the sweep) is preserved regardless of backend.
+        try:
+            return self._backend_obj.solve(J, f)
+        except LinearSolverError:
+            raise
+        except Exception as e:
+            raise LinearSolverError(
+                "The linear system could not be solved with the {0} backend "
+                "({1}: {2}). The Jacobian may be singular. Pass errors='ignore' "
+                "to solve() to receive None instead of this exception.".format(
+                    self._backend_obj.name, type(e).__name__, e)) from e
 
 
     def _get_system(self, x, system, periodic_bcs):
-        # Compute the right hand side of J * x = f
+        # Compute the residual f and Jacobian J of J * dx = -f. The Jacobian is
+        # assembled directly into CSC (what SuperLU/UMFPACK want; the MUMPS
+        # adapter converts). Duplicate (row,col) triplets from the periodic
+        # %-indexing are summed by scipy.
         if self.equilibrium is None:
             size = system.nx * system.ny
             f, rows, columns, data = getFandJ_eq(system, x)
         else:
+            size = 3 * system.nx * system.ny
             f = getF(system, x[2::3], x[0::3], x[1::3], self.equilibrium)
             rows, columns, data = getJ(system, x[2::3], x[0::3], x[1::3])
 
-        # form the Jacobian
-        if self.use_mumps and mumps_available:
-            J = coo_matrix((data, (rows, columns)), dtype=np.float64)
-        else:
-            J = csr_matrix((data, (rows, columns)), dtype=np.float64)
-
+        J = csc_matrix((data, (rows, columns)), shape=(size, size),
+                       dtype=np.float64)
         return f, J
 
 
@@ -454,6 +499,13 @@ class Solver():
         return err
 
     def _newton(self, system, x, tol=1e-6, periodic_bcs=True, maxiter=300, verbose=True, htp=1):
+
+        # Select the linear-solver backend (lazy, once) and start a fresh
+        # factorization context for this solve: the sparsity pattern is fixed
+        # across the Newton iterations below, so a stateful backend analyzes it
+        # once and only refactorizes numerically each step (B.2).
+        backend = self._ensure_backend(len(x))
+        backend.reset()
 
         htpy = np.linspace(1./htp, 1, htp)
         error_history = []
@@ -672,30 +724,35 @@ _default_solver = Solver()
 
 
 def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
-          maxiter=300, verbose=True, htp=1, errors='raise', use_mumps=True):
+          maxiter=300, verbose=True, htp=1, errors='raise', backend=None,
+          use_mumps=None):
     """Module-level convenience wrapper around :meth:`Solver.solve`.
 
     Backed by a shared module-level :class:`Solver` so that the equilibrium
     potential persists across a manual bias sweep on the same system; the
     system fingerprint (B7) forces a recompute whenever a different system is
-    passed. See :meth:`Solver.solve` for the parameters and return value.
+    passed. See :meth:`Solver.solve` for the parameters and return value. The
+    ``backend`` argument selects the linear-solver backend (``use_mumps`` is
+    deprecated; see :class:`Solver`).
     """
-    _default_solver.use_mumps = use_mumps
+    _default_solver.set_backend_preference(backend=backend, use_mumps=use_mumps)
     return _default_solver.solve(
         system, compute=compute, guess=guess, tol=tol, periodic_bcs=periodic_bcs,
         maxiter=maxiter, verbose=verbose, htp=htp, errors=errors)
 
 
 def IVcurve(system, voltages, file_name, guess=None, tol=1e-6, periodic_bcs=True,
-            maxiter=300, verbose=True, htp=1, fmt='npz', use_mumps=True):
+            maxiter=300, verbose=True, htp=1, fmt='npz', backend=None,
+            use_mumps=None):
     """Module-level convenience wrapper around :meth:`Solver.IVcurve`.
 
     Backed by the same shared module-level :class:`Solver` as :func:`solve`
     (the system fingerprint keeps a stale equilibrium from a different system
     from being reused, B7). See :meth:`Solver.IVcurve` for the parameters and
-    return value.
+    return value. The ``backend`` argument selects the linear-solver backend
+    (``use_mumps`` is deprecated; see :class:`Solver`).
     """
-    _default_solver.use_mumps = use_mumps
+    _default_solver.set_backend_preference(backend=backend, use_mumps=use_mumps)
     return _default_solver.IVcurve(
         system, voltages, file_name, guess=guess, tol=tol,
         periodic_bcs=periodic_bcs, maxiter=maxiter, verbose=verbose, htp=htp,
