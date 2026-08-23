@@ -16,6 +16,28 @@ Sesame |version| documentation
    Support for this project comes from the U.S. National Institute of
    Standards and Technology and the University of Maryland.
 
+.. admonition:: Scope and limitations
+   :class: note
+
+   Sesame is designed for one clear job -- steady-state drift-diffusion-Poisson
+   modeling of planar defects in 1D and 2D. It solves:
+
+   * **Steady state only.** No transient/time-domain simulation; for
+     small-signal or transient response use a time-domain device solver.
+   * **Boltzmann statistics only.** Carrier densities use Boltzmann (non-
+     degenerate) statistics, so results are not quantitatively reliable for
+     degenerately doped or strongly confined regions where Fermi-Dirac
+     statistics matter.
+   * **1D and 2D.** No 3D geometries.
+   * **Isothermal.** A single, spatially uniform temperature; no self-heating or
+     coupled thermal transport.
+   * **No tunneling models.** No band-to-band or trap-assisted tunneling; ideal
+     Schottky contacts only (no thermionic-field emission).
+
+   Its distinctive strength is charged **planar defects** (grain boundaries,
+   surfaces) represented as line/point defects carrying a delta-function charge
+   and recombination term -- see :doc:`physics/intro`.
+
 .. sidebar:: Summary
 
    :Version: |version|

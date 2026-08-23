@@ -4,6 +4,16 @@ Physical model
 Here we present the geometry with the system of coordinates that Sesame assumes,
 and the set of equations that it solves.
 
+.. admonition:: Scope and limitations
+   :class: note
+
+   The model below is **steady-state**, **isothermal**, and uses **Boltzmann
+   (non-degenerate) carrier statistics** in **1D or 2D**. It does not include
+   time dependence, Fermi-Dirac statistics (so it is not quantitatively reliable
+   for degenerate doping), self-heating, 3D geometries, or tunneling transport
+   (contacts are ideal Ohmic/Schottky/Neutral). See the
+   :ref:`units` page for the input units and typical ranges.
+
 Geometry and governing equations
 .................................
 
