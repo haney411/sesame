@@ -116,7 +116,7 @@ def slotError(*args):
         def wrapper(*args, **kwargs):
             try:
                 func(*args)
-            except:
+            except Exception:
                 p = traceback.format_exc()
                 # Dialog box
                 msg = QMessageBox()

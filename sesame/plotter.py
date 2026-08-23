@@ -12,9 +12,9 @@ try:
     try:
         from mpl_toolkits import mplot3d
         has3d = True
-    except:
+    except ImportError:
         has3d = False
-except:
+except ImportError:
     mpl_enabled = False
 
 

@@ -21,6 +21,7 @@ from qtconsole.inprocess import QtInProcessKernelManager
 from IPython import version_info
 from IPython.lib import guisupport
 
+import configparser
 from configparser import ConfigParser
 config = ConfigParser()
 config.optionxform = str
@@ -351,7 +352,7 @@ class Window(QMainWindow):
         with open(self.cfgFile, 'r') as f:
             try:
                 config.read(self.cfgFile)
-            except:
+            except (configparser.Error, UnicodeDecodeError):
                 f.close()
                 msg = QMessageBox()
                 msg.setWindowTitle("Processing error")
