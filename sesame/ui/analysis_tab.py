@@ -14,8 +14,10 @@ from scipy.io import savemat
 import logging
 import sesame
 
+import csv
+
 from .plotbox import *
-from .common import parseSettings, slotError
+from .common import parseSettings, slotError, jv_metrics
 from ..analyzer import Analyzer
 from ..plotter import plot
 from .. utils import check_equal_sim_settings
@@ -122,10 +124,20 @@ class Analysis(QWidget):
         "Electron current along x", "Electron current along y",\
         "Hole current along x", "Hole current along y",\
         "Integrated planar defects recombination", "Integrated total recombination",\
-        "Full steady state current"]
+        "Full steady state current", "J-V curve"]
         self.quantity2.addItems(quantities)
+        # Selecting a loop quantity (J-V, integrated currents) auto-selects loop
+        # mode; Band diagram auto-selects position mode -- one click to a result.
+        self.quantity2.currentTextChanged.connect(self.quantitySelected)
         form.addRow("Y data", self.quantity2)
         oneDLayout.addLayout(form)
+
+        # J-V figures of merit + CSV export (populated when "J-V curve" is drawn).
+        self._last_jv = None
+        self.jvMetrics = QLabel("")
+        self.jvMetrics.setWordWrap(True)
+        self.jvMetrics.setStyleSheet("color: #205020;")
+        oneDLayout.addWidget(self.jvMetrics)
 
         btnLayout = QHBoxLayout()
         self.plotBtn = QPushButton("Plot")
@@ -138,6 +150,10 @@ class Analysis(QWidget):
         btnLayout.addWidget(self.plotBtn)
         btnLayout.addWidget(self.exportBtn)
         oneDLayout.addLayout(btnLayout)
+
+        self.jvCsvBtn = QPushButton("Export J-V CSV")
+        self.jvCsvBtn.clicked.connect(self.exportJV)
+        oneDLayout.addWidget(self.jvCsvBtn)
         prepare.addWidget(oneDBox)
  
 
@@ -185,37 +201,81 @@ class Analysis(QWidget):
             self.dataList.takeItem(idx)
             del self.filesList[idx]
 
+    # Combo indices whose X data is the loop values (a voltage/generation sweep).
+    LOOP_ITEMS = (15, 16, 17, 18)
+
     @slotError("bool")
     def radioLoop_toggled(self, checked):
+        if not checked:
+            return
         # copy the loop values from simulation tab into XData area
         self.Xdata.setText(self.table.simulation.loopValues.text())
         # select (ie highlight) all files in list
         for i in range(self.dataList.count()):
             item = self.dataList.item(i)
             item.setSelected(True)
-        # disable some combo box rows
-        for i in range(1,15):
+        # enable the loop quantities, disable the position quantities
+        for i in range(1, 15):
             self.quantity2.model().item(i).setEnabled(False)
-        # enable some rows
-            self.quantity2.model().item(15).setEnabled(True)
-            self.quantity2.model().item(16).setEnabled(True)
-            self.quantity2.model().item(17).setEnabled(True)
+        for i in self.LOOP_ITEMS:
+            self.quantity2.model().item(i).setEnabled(True)
 
     def radioPos_toggled(self):
-        # give example in XData area
+        if not self.radioPos.isChecked():
+            return
+        # give a sensible default line in XData area
         settings = self.table.build.getSystemSettings()
         system = parseSettings(settings)
         if system.ny == 1:
             self.Xdata.setText("(0,0), ({}, 0)".format(system.xpts[-1]))
         else:
-            self.Xdata.setText("(x1, y1), (x2, y2)")
-        # disable some combo box rows
-        self.quantity2.model().item(15).setEnabled(False)
-        self.quantity2.model().item(16).setEnabled(False)
-        self.quantity2.model().item(17).setEnabled(False)
-        # enable some combo box rows
-        for i in range(1,15):
+            # Default to a full-width line at mid-height -- one click to a band
+            # diagram (plan-7 C.2).
+            ymid = system.ypts[system.ny // 2]
+            self.Xdata.setText("(0, {0}), ({1}, {0})".format(ymid, system.xpts[-1]))
+        # disable the loop quantities, enable the position quantities
+        for i in self.LOOP_ITEMS:
+            self.quantity2.model().item(i).setEnabled(False)
+        for i in range(1, 15):
             self.quantity2.model().item(i).setEnabled(True)
+
+    def quantitySelected(self, text):
+        # One-click: pick the matching X-data mode for the chosen quantity.
+        loop_quantities = ("J-V curve", "Full steady state current",
+                           "Integrated total recombination",
+                           "Integrated planar defects recombination")
+        try:
+            if text in loop_quantities and not self.radioLoop.isChecked():
+                self.radioLoop.setChecked(True)
+            elif text == "Band diagram" and not self.radioPos.isChecked():
+                self.radioPos.setChecked(True)
+        except Exception:
+            # Auto-switching is a convenience; never let it crash on a
+            # not-yet-configured system.
+            pass
+
+    def exportJV(self):
+        """Write the last computed J-V curve to a CSV file."""
+        if not self._last_jv:
+            msg = QMessageBox()
+            msg.setWindowTitle("Nothing to export")
+            msg.setIcon(QMessageBox.Information)
+            msg.setText("Plot a J-V curve first, then export it.")
+            msg.setEscapeButton(QMessageBox.Ok)
+            msg.exec_()
+            return
+        V, J, unit = self._last_jv
+        path = QFileDialog.getSaveFileName(self, "Export J-V CSV", "jv.csv",
+                                           "(*.csv)")[0]
+        if not path:
+            return
+        if not path.endswith(".csv"):
+            path += ".csv"
+        with open(path, "w", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["Voltage [V]", "J [{0}]".format(unit)])
+            for v, j in zip(V, J):
+                writer.writerow([v, j])
 
     def clearPlot(self):
         # clear the figure of linear plot box
@@ -482,7 +542,9 @@ class Analysis(QWidget):
                 if system.ypts.size > 1:
                     Ydata.append(G * x0**2 * (j_srh + j_rad + j_aug + j_def))
                     YLabel = r'[$G_{tot}\ \mathregular{cm^{-1}\cdot s^{-1}}$]'
-            if txt == "Full steady state current":
+            if txt in ("Full steady state current", "J-V curve"):
+                # 2D convention (tutorial-3): J = full_current * scaling.current
+                # * scaling.length * 1e3 (mA/cm); 1D omits the length factor.
                 if system.ypts.size == 1:
                     Ydata.append(J * az.full_current() * 1e3)
                     YLabel = r'J [$\mathregular{mA\cdot cm^{-2}}$]'
@@ -492,6 +554,7 @@ class Analysis(QWidget):
 
             # plot
             if txt not in ["Full steady state current",\
+                           "J-V curve",\
                            "Integrated total recombination",\
                            "Integrated planar defects recombination"]:
                 if txt != "Band diagram":
@@ -505,6 +568,7 @@ class Analysis(QWidget):
 
         # For quantities looped over
         if txt in ["Full steady state current",\
+                   "J-V curve",\
                    "Integrated total recombination",\
                    "Integrated planar defects recombination"]:
             try:
@@ -515,7 +579,30 @@ class Analysis(QWidget):
             ax = self.linearFig.figure.add_subplot(111)
             ax.plot(X, Ydata, marker='o', color=c)
             ax.set_ylabel(YLabel)
-       
+
+        # J-V preset: label the axes and report the cell figures of merit.
+        if txt == "J-V curve":
+            ax.set_xlabel("Voltage [V]")
+            V = np.asarray(X, dtype=float)
+            Jarr = np.asarray(Ydata, dtype=float)
+            unit = "mA/cm^2" if gui_system.ny == 1 else "mA/cm"
+            # Efficiency needs an areal current, so only for a 1D 1-sun cell.
+            Pin = 100.0 if (gui_system.ny == 1 and
+                            self.table.build.onesun.isChecked()) else None
+            m = jv_metrics(V, Jarr, Pin)
+            self._last_jv = (V, Jarr, unit)
+            bits = []
+            if m["Jsc"] is not None:
+                bits.append("Jsc = {0:.4g} {1}".format(m["Jsc"], unit))
+            if m["Voc"] is not None:
+                bits.append("Voc = {0:.4g} V".format(m["Voc"]))
+            if m["FF"] is not None:
+                bits.append("FF = {0:.3f}".format(m["FF"]))
+            if m["efficiency"] is not None:
+                bits.append("efficiency = {0:.2f}%".format(m["efficiency"] * 100))
+            self.jvMetrics.setText("    ".join(bits) if bits
+                                   else "J-V metrics unavailable (no zero crossing).")
+
         self.linearFig.canvas.figure.tight_layout()
         self.linearFig.canvas.draw()
 

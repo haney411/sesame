@@ -179,6 +179,51 @@ def parseLocation(location, dimension):
     return function
 
 
+def jv_metrics(V, J, Pin=None):
+    """Solar-cell figures of merit from a J-V sweep.
+
+    ``V`` is in volts and ``J`` in current-density units (mA/cm^2 in 1D, mA/cm in
+    2D). Returns a dict with ``Jsc`` (J interpolated at V=0), ``Voc`` (the first
+    interpolated J=0 crossing at V>0), ``FF`` (fill factor), and ``efficiency``
+    (only when ``Pin``, the incident power in the same areal units as V*J, is
+    given -- so 2D sweeps, whose J is per-length, should pass Pin=None). Either
+    sign of photocurrent is handled. ``None`` is returned for a metric that
+    cannot be determined (e.g. no zero crossing in the swept range).
+    """
+    V = np.asarray(V, dtype=float)
+    J = np.asarray(J, dtype=float)
+    out = {"Jsc": None, "Voc": None, "FF": None, "efficiency": None}
+    if V.size < 2:
+        return out
+    order = np.argsort(V)
+    V, J = V[order], J[order]
+
+    Jsc = float(np.interp(0.0, V, J))
+    out["Jsc"] = Jsc
+    # Work with a current that is positive at short circuit, so the power
+    # quadrant is simply V>0, Jw>0 regardless of the raw sign convention.
+    sign = 1.0 if Jsc >= 0 else -1.0
+    Jw = sign * J
+
+    Voc = None
+    for i in range(V.size - 1):
+        if V[i + 1] <= 0:
+            continue
+        if Jw[i] >= 0 >= Jw[i + 1] and Jw[i] != Jw[i + 1]:
+            Voc = V[i] + (0.0 - Jw[i]) * (V[i + 1] - V[i]) / (Jw[i + 1] - Jw[i])
+            break
+    if Voc is not None:
+        out["Voc"] = float(Voc)
+        mask = (V >= 0) & (V <= Voc)
+        P = V[mask] * Jw[mask]
+        Pmax = float(np.max(P)) if P.size else 0.0
+        if Voc > 0 and Jsc != 0:
+            out["FF"] = Pmax / (Voc * abs(Jsc))
+            if Pin:
+                out["efficiency"] = Pmax / Pin
+    return out
+
+
 def parseAlphaFile(file):
 
     _lambda = []

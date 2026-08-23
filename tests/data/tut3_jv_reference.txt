@@ -1,0 +1,14 @@
+# Tutorial-3 (2D grain boundary) J-V sweep reference for plan-7 Phase C.
+# Generated once from examples/tutorial3/2d_homojunction_withGB.py.
+# columns: applied_voltage[V]  J[mA/cm]   (J = full_current*scaling.current*scaling.length*1e3)
+# reference short-circuit Jsc = 0.004434915719 mA/cm
+0  0.00443491571867
+0.1  0.00443766146861
+0.2  0.0044376935982
+0.3  0.00443450451115
+0.4  0.00442701539292
+0.5  0.00440821329042
+0.6  0.00425446163698
+0.7  0.0031678108503
+0.8  -0.00287479656743
+0.9  -0.0397031465399
