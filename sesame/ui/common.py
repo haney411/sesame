@@ -4,6 +4,7 @@
 # LICENSE.rst found in the top-level directory of this distribution.
 
 from .. import Builder
+from ..builder import MATERIAL_KEYS
 from .. utils import isfloat
 from ast import literal_eval as ev
 from scipy.interpolate import interp1d
@@ -180,9 +181,14 @@ def parseSettings(settings):
     materials = settings['materials']
     for mat in materials:
         location = mat['location']
-        # define a function that returns true/false dpending on location
+        # define a function that returns true/false depending on location
         f = parseLocation(location, dimension)
-        system.add_material(mat, f)
+        # The GUI material dict also carries N_D, N_A and location, which
+        # Builder.add_material now rejects as unknown keys (plan-2 B6). Pass only
+        # the recognised physics parameters; doping and location are applied
+        # separately below.
+        mat_params = {k: v for k, v in mat.items() if k in MATERIAL_KEYS}
+        system.add_material(mat_params, f)
         # set the doping
         N_D = float(mat['N_D'])
         if N_D != 0:
