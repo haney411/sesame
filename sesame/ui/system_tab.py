@@ -599,7 +599,7 @@ class BuilderBox(QWidget):
             self.ctable.setItem(idx,0, make_cell_item(val))
         self.ctable.show()
 
-        self.defectNumber = self.defects_list.__len__()
+        self.defectNumber = len(self.defects_list)
         idx = self.defectNumber
         self.defects_list.append({})
 
