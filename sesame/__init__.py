@@ -12,26 +12,35 @@ import logging as _logging
 _logging.getLogger('sesame').addHandler(_logging.NullHandler())
 del _logging
 
-__all__ = ['builder', 'analyzer']
-for module in __all__:
-    exec('from . import {0}'.format(module))
+# Public API is assembled with plain, explicit imports (no exec/loops -- B20) so
+# that ``import sesame`` is greppable and static analysers can follow it.
+from .builder import Scaling, Builder
+from .solvers import (solve, IVcurve, Solver, set_verbosity, SesameError,
+                      ConvergenceError, LinearSolverError, ValidationError)
+from .analyzer import Analyzer
+from .utils import save_sim, load_sim
 
-available = [('builder', ['Scaling', 'Builder']),
-             ('solvers', ['solve', 'IVcurve', 'set_verbosity', 'SesameError',
-                          'ConvergenceError', 'LinearSolverError',
-                          'ValidationError']),
-             ('analyzer', ['Analyzer'])]
-for module, names in available:
-    exec('from .{0} import {1}'.format(module, ', '.join(names)))
-    __all__.extend(names)
+__all__ = [
+    # submodules kept importable via ``from sesame import *`` for backwards compat
+    'builder', 'analyzer',
+    # construction and scaling
+    'Scaling', 'Builder',
+    # solving
+    'solve', 'IVcurve', 'Solver', 'set_verbosity',
+    # error hierarchy (plan-2)
+    'SesameError', 'ConvergenceError', 'LinearSolverError', 'ValidationError',
+    # analysis and I/O
+    'Analyzer', 'save_sim', 'load_sim',
+]
 
+# Plotting helpers pull in matplotlib. A headless install without matplotlib can
+# still build systems and solve -- only plotting is unavailable -- so import them
+# optionally. The guard is narrowed to ImportError (was a bare bare-except, B20)
+# so a real bug inside plotter surfaces instead of being silently swallowed.
 try:
     from . import plotter
-    from .plotter import plot_line_defects, plot
-    from . import utils
-    from .utils import save_sim, load_sim
-except:
+    from .plotter import plot, plot_line_defects
+except ImportError:
     pass
 else:
-    __all__.extend(['plotter', 'plot_line_defects', 'plot'])
-
+    __all__ += ['plotter', 'plot', 'plot_line_defects']
