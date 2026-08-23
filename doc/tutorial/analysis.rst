@@ -4,7 +4,11 @@ Tutorial 4: Saving, loading, and analyzing simulation data
 In this tutorial we describe the input and output data formats of Sesame, and show how to use Sesame's built-in tools to analyze the solution.
 
 .. seealso:: The examples treated here are in the files ``analyze_data.py`` and ``plot_data.py``, located in the
-   ``examples\tutorial4`` directory of the distribution.  This tutorial uses the output files from ``examples\tutorial3`` python script, so it's necessary to copy these gzip data files to ``examples\tutorial4``. 
+   ``examples\tutorial4`` directory of the distribution.  This tutorial uses the output files from ``examples\tutorial3`` python script, so it's necessary to copy these gzip data files to ``examples\tutorial4``.
+
+.. seealso:: All physical inputs use the units summarized in :doc:`../physics/units`.
+   For the on-disk file formats and their portability, see
+   :doc:`../reference/data_formats`.
 
 Saving data
 ^^^^^^^^^^^

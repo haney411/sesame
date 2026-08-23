@@ -6,6 +6,11 @@ grain boundary.
 .. seealso:: The example treated here is in the file ``2d_homojunction_withGB.py`` located in the
    ``examples\tutorial3`` directory in the root directory of the distribution.  The same simulation's GUI input file is ``2d_homojunction_withGB.ini``, also located in the ``examples\tutorial3`` directory.
 
+.. seealso:: All physical inputs use the units summarized in :doc:`../physics/units`
+   (lengths are in **cm** by default; defect energies are measured from the
+   intrinsic level). 2D grain-boundary sweeps are the most likely to need
+   :doc:`troubleshooting`.
+
 
 Building a two-dimensional system
 .................................

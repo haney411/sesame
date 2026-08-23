@@ -6,6 +6,10 @@ In this tutorial we consider a more complex system in 1-dimension: a heterojunct
 .. seealso:: The example treated here is in the file ``1d_heterojunction.py`` located in the
    ``examples\tutorial2`` directory of the distribution.  The same simulation's GUI input file is ``1d_heterojunction.ini``, also located in the ``examples\tutorial2`` directory.
 
+.. seealso:: All physical inputs use the units summarized in :doc:`../physics/units`
+   (lengths are in **cm** by default). If a solve fails to converge, see
+   :doc:`troubleshooting`.
+
 The band diagram for this 
 system under short-circuit conditions is shown below
 .

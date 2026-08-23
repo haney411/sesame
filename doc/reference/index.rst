@@ -15,3 +15,4 @@ The following modules are used for internal and external use.
    sesame.analyzer
    sesame.observables
    sesame.utils
+   data_formats

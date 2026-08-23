@@ -6,6 +6,10 @@ In this tutorial we show how to build a simple one-dimensional :math:`pn^{+}` ho
 .. seealso:: The example treated here is in the file ``1d_homojunction.py`` located in the
    ``examples\tutorial1`` directory of the distribution.  The same simulation's GUI input file is ``1d_homojunction.ini``, also located in the ``examples\tutorial1`` directory.
 
+.. seealso:: All physical inputs use the units summarized in :doc:`../physics/units`
+   (lengths are in **cm** by default). If a solve fails to converge, see
+   :doc:`troubleshooting`.
+
 The 1-dimensional :math:`pn^{+}` homojunction band diagram under short-circuit conditions is shown below.  
 
 .. image:: homo_bands.*

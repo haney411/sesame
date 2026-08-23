@@ -1,7 +1,10 @@
 Tutorial 6: Batch submission for computing clusters
 ----------------------------------------------------
 
-.. seealso:: The example treated here is in the file ``sesame_batch_job.py`` located in the ``examples\tutorial6`` directory of the distribution.  
+.. seealso:: The example treated here is in the file ``sesame_batch_job.py`` located in the ``examples\tutorial6`` directory of the distribution.
+
+.. seealso:: All physical inputs use the units summarized in :doc:`../physics/units`
+   (lengths are in **cm** by default).
 
 Running Sesame on a cluster
 ............................
