@@ -50,8 +50,10 @@ def getF(sys, v, efn, efp, veq):
     if len(sys.defects_list) != 0:
         defectsF(sys, sys.defects_list, n, p, rho, r)
 
-    # reshape the array as array[y-indices, x-indices]
-    _sites = np.arange(Nx * Ny, dtype=int).reshape(Ny, Nx)
+    # cached inner-site geometry (A.1): flattened site grid + lattice distances
+    # with the abrupt-BC dybar patch, precomputed once per system in Builder.
+    geom = sys._inner_geometry()
+    _sites = geom['_sites']
 
     ###########################################################################
     #       inside the system: 0 < i < Nx-1 and 0 <= j <= Ny-1                #
@@ -59,26 +61,11 @@ def getF(sys, v, efn, efp, veq):
     # We compute fn, fp, fv. Those functions are only defined on the
     # inner part of the system. All the edges containing boundary conditions.
 
-    # list of the sites inside the system
-    sites = _sites[0:Ny, 1:Nx - 1].flatten()
-
-    # lattice distances
-    dx = np.tile(sys.dx[1:], Ny)
-    dxm1 = np.tile(sys.dx[:-1], Ny)
-
-    dy = np.repeat(sys.dy,Nx-2)
-    dym1 = np.repeat(np.roll(sys.dy,1),Nx-2)
-
-    dxbar = (dxm1 + dx) / 2.
-    dybar = (dym1 + dy) / 2.
-
-    infind = np.where(np.isinf(dybar))
-    for i in infind[0]:
-        if np.isinf(dy[i]):
-            dybar[i] = dy[i-Nx] / 2.
-        else:
-            dybar[i] = dy[i] / 2.
-
+    # list of the sites inside the system, and their lattice distances
+    sites = geom['sites']
+    dx, dxm1 = geom['dx'], geom['dxm1']
+    dy, dym1 = geom['dy'], geom['dym1']
+    dxbar, dybar = geom['dxbar'], geom['dybar']
 
     # compute the currents
     jnx_s = get_jn(sys, efn, v, sites, sites + 1, dx)

@@ -4,7 +4,6 @@
 # LICENSE.rst found in the top-level directory of this distribution.
 
 import numpy as np
-from itertools import chain, product
 
 from .observables import get_n, get_p
 from .defects  import defectsF, defectsJ
@@ -13,10 +12,19 @@ from .defects  import defectsF, defectsJ
 def getFandJ_eq(sys, v):
     Nx, Ny = sys.xpts.shape[0], sys.ypts.shape[0]
     Num = Nx * Ny
-    # lists of rows, columns and data that will create the sparse Jacobian
-    rows = []
-    columns = []
-    data = []
+    # triplet (COO) blocks for the sparse Jacobian, concatenated at the end.
+    # Entry order matches the old list-based code exactly (site-major, columns
+    # in original order), so the assembled matrix is bit identical -- gated by
+    # tests/test_assembly_equality.py.
+    rows_blocks = []
+    cols_blocks = []
+    data_blocks = []
+
+    def add_block(row_off, col_arrays, data_arrays):
+        k = len(col_arrays)
+        rows_blocks.append(np.repeat(row_off, k))
+        cols_blocks.append(np.stack(col_arrays, axis=1).ravel())
+        data_blocks.append(np.stack(data_arrays, axis=1).ravel())
 
     # right hand side vector
     vec = np.zeros((Nx*Ny,))
@@ -61,31 +69,20 @@ def getFandJ_eq(sys, v):
         defectsF(sys, sys.defects_list, n, p, rho)
         defectsJ(sys, sys.defects_list, n, p, drho_dv)
 
-    # reshape the array as array[y-indices, x-indices]
-    _sites = np.arange(Nx*Ny, dtype=int).reshape(Ny, Nx)
+    # cached inner-site geometry (A.1): flattened site grid + lattice distances
+    # with the abrupt-BC dybar patch, precomputed once per system in Builder.
+    geom = sys._inner_geometry()
+    _sites = geom['_sites']
 
     ###########################################################################
     #       inside the system: 0 < i < Nx-1 and 0 <= j <= Ny-1                  #
     ###########################################################################
 
-    # list of the sites inside the system
-    sites = _sites[0:Ny, 1:Nx-1].flatten()
-
-    # lattice distances
-    dx = np.tile(sys.dx[1:], Ny)
-    dxm1 = np.tile(sys.dx[:-1], Ny)
-    dy = np.repeat(sys.dy[:], Nx-2)
-    dym1 = np.repeat(np.roll(sys.dy,1),Nx-2)
-
-    dxbar = (dx + dxm1) / 2.
-    dybar = (dy + dym1) / 2.
-    infind = np.where(np.isinf(dybar))
-    for i in infind[0]:
-        if np.isinf(dy[i]):
-            dybar[i] = dy[i-Nx] / 2
-        else:
-            dybar[i] = dy[i] / 2
-
+    # list of the sites inside the system, and their lattice distances
+    sites = geom['sites']
+    dx, dxm1 = geom['dx'], geom['dxm1']
+    dy, dym1 = geom['dy'], geom['dym1']
+    dxbar, dybar = geom['dxbar'], geom['dybar']
 
     #------------------------------ fv ----------------------------------------
     eps_m1x = .5 * (sys.epsilon[sites-1] + sys.epsilon[sites])
@@ -107,13 +104,9 @@ def getFandJ_eq(sys, v):
     dvpN = -eps_p1y*1./(dy * dybar)
 
     # update the sparse matrix row and columns for the inner part of the system
-    dfv_rows = zip(sites, sites, sites, sites, sites)
-    dfv_cols = zip((sites-Nx) % Num, sites-1, sites, sites+1, (sites+Nx) % Num)
-    dfv_data = zip(dvmN, dvm1, dv, dvp1, dvpN)
-
-    rows += list(chain.from_iterable(dfv_rows))
-    columns += list(chain.from_iterable(dfv_cols))
-    data += list(chain.from_iterable(dfv_data))
+    add_block(sites,
+              [(sites-Nx) % Num, sites-1, sites, sites+1, (sites+Nx) % Num],
+              [dvmN, dvm1, dv, dvp1, dvpN])
 
 
     ###########################################################################
@@ -128,21 +121,13 @@ def getFandJ_eq(sys, v):
         # update Jacobian
         dv = -np.ones(len(sites),)
         dvp1 = np.ones(len(sites),)
-        dav_rows = zip(sites, sites)
-        dav_cols = zip(sites, sites+1)
-        dav_data = zip(dv, dvp1)
+        add_block(sites, [sites, sites+1], [dv, dvp1])
 
     if sys.contacts_bcs[0] == "Ohmic" or sys.contacts_bcs[0] == "Schottky":
         # update vector with zeros
         vec[sites] = 0
         # update Jacobian
-        dav_rows = [sites]
-        dav_cols = [sites]
-        dav_data = [np.ones((len(sites,)))]
-
-    rows += list(chain.from_iterable(dav_rows))
-    columns += list(chain.from_iterable(dav_cols))
-    data += list(chain.from_iterable(dav_data))
+        add_block(sites, [sites], [np.ones((len(sites,)))])
 
 
     ###########################################################################
@@ -157,20 +142,16 @@ def getFandJ_eq(sys, v):
         # update Jacobian
         dv = np.ones(len(sites),)
         dvm1 = -np.ones(len(sites),)
-        dbv_rows = zip(sites, sites)
-        dbv_cols = zip(sites-1, sites)
-        dbv_data = zip(dvm1, dv)
+        add_block(sites, [sites-1, sites], [dvm1, dv])
 
     if sys.contacts_bcs[1] == "Ohmic" or sys.contacts_bcs[1] == "Schottky":
         # update vector with zeros
         vec[sites] = 0
         # update Jacobian
-        dbv_rows = [sites]
-        dbv_cols = [sites]
-        dbv_data = [np.ones((len(sites,)))]
+        add_block(sites, [sites], [np.ones((len(sites,)))])
 
-    rows += list(chain.from_iterable(dbv_rows))
-    columns += list(chain.from_iterable(dbv_cols))
-    data += list(chain.from_iterable(dbv_data))
+    rows = np.concatenate(rows_blocks)
+    columns = np.concatenate(cols_blocks)
+    data = np.concatenate(data_blocks)
 
     return vec, rows, columns, data

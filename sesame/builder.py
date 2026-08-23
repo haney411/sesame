@@ -197,6 +197,65 @@ class Builder():
 
         self.defects_list = []
 
+        # Cache of inner-site lattice geometry, filled lazily on first solve
+        # (see _inner_geometry). The mesh (dx, dy) is immutable after __init__
+        # -- nothing in the public API mutates it -- so no invalidation needed.
+        self._geom = None
+
+    def _inner_geometry(self):
+        """Lattice distances for the inner sites (0 < i < Nx-1), computed once
+        and cached on ``self._geom``.
+
+        The assembly routines (:mod:`getF`, :mod:`jacobian`,
+        :mod:`getFandJ_eq`) used to rebuild all of this -- ``np.tile``/
+        ``np.repeat`` of the cell widths plus a Python loop patching the
+        abrupt-BC ``np.inf`` sentinel in ``dybar`` -- on *every* residual and
+        Jacobian evaluation. It depends only on the mesh, which is fixed after
+        ``__init__``, so it is computed a single time here and shared read-only.
+
+        Returns a dict with the inner-site index array ``sites`` (and the full
+        ``_sites`` reshape), the four cell-width arrays ``dx``/``dxm1``/``dy``/
+        ``dym1`` and the patched averages ``dxbar``/``dybar``.
+        """
+        if self._geom is not None:
+            return self._geom
+
+        Nx, Ny = self.nx, self.ny
+        _sites = np.arange(Nx * Ny, dtype=int).reshape(Ny, Nx)
+        sites = _sites[0:Ny, 1:Nx - 1].flatten()
+
+        dx   = np.tile(self.dx[1:], Ny)
+        dxm1 = np.tile(self.dx[:-1], Ny)
+        dy   = np.repeat(self.dy, Nx - 2)
+        dym1 = np.repeat(np.roll(self.dy, 1), Nx - 2)
+
+        dxbar = (dxm1 + dx) / 2.
+        dybar = (dym1 + dy) / 2.
+
+        # Patch the abrupt/"hardwall" transverse BC: dy carries an np.inf
+        # sentinel (see __init__) that makes some dybar entries inf. This loop
+        # is a verbatim copy of the one that lived inline in getF.py:75-80,
+        # jacobian.py:169-174 and getFandJ_eq.py:82-87 (all three were
+        # identical); do not "simplify" it -- the assembly-equality test gates
+        # the behavior exactly.
+        infind = np.where(np.isinf(dybar))
+        for i in infind[0]:
+            if np.isinf(dy[i]):
+                dybar[i] = dy[i - Nx] / 2.
+            else:
+                dybar[i] = dy[i] / 2.
+
+        # Share read-only: the consumers only read these arrays, and making a
+        # stray in-place write fail loudly is cheaper than debugging a silent
+        # corruption of the shared cache.
+        for a in (sites, dx, dxm1, dy, dym1, dxbar, dybar):
+            a.flags.writeable = False
+
+        self._geom = {'sites': sites, '_sites': _sites,
+                      'dx': dx, 'dxm1': dxm1, 'dy': dy, 'dym1': dym1,
+                      'dxbar': dxbar, 'dybar': dybar}
+        return self._geom
+
     def add_material(self, mat, location=lambda pos: True):
         """
         Add a material to the system.
