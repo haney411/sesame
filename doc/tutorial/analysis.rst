@@ -159,7 +159,7 @@ few functions (requiring ``matplotblib``) that represent quantities in 2D or
 .. image:: analysis_potential.*
    :align: center
 
-or plot the electron current accross the system::
+or plot the electron current across the system::
 
     sys, results = sesame.load_sim('2dGB_10.gzip')
     az = sesame.Analyzer(sys, results)

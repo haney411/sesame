@@ -120,7 +120,7 @@ def defectsF(sys, defects_list, n, p, rho, r=None):
         ve = ct * np.sqrt(3/(sys.mass_e[sites]*m_e)) 
         vh = ct * np.sqrt(3/(sys.mass_h[sites]*m_e))
 
-        # capture cross setions: float
+        # capture cross sections: float
         se = defect.sigma_e
         sh = defect.sigma_h
 
@@ -231,7 +231,7 @@ def defectsJ(sys, defects_list, n, p, drho_dv, drho_defn=None, drho_defp=None,\
         ve = ct * np.sqrt(3/(sys.mass_e[sites]*m_e)) 
         vh = ct * np.sqrt(3/(sys.mass_h[sites]*m_e))
 
-        # capture cross setions: float
+        # capture cross sections: float
         se = defect.sigma_e
         sh = defect.sigma_h
 

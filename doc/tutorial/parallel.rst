@@ -42,7 +42,7 @@ Calling "parallel_batch_example.py" runs the code within the block contained in 
 Cycling over parameters on a computing cluster
 .............................................................
 
-The primary task of the "main" script is to distribute independent serial jobs among an arbitrary number of processors.  This is the easiest type of parallel computing (known as "embarassingly parallel"), and requires only a couple of additional lines of code.
+The primary task of the "main" script is to distribute independent serial jobs among an arbitrary number of processors.  This is the easiest type of parallel computing (known as "embarrassingly parallel"), and requires only a couple of additional lines of code.
 
 We first initialize the MPI library with the command::
 	
@@ -123,12 +123,12 @@ We define a function which takes in a list of parameters.  In this case, the par
 
 	    junction = .1e-4  # [cm]
 	
-	    # Define a function specifiying the n-type region
+	    # Define a function specifying the n-type region
 	    def region1(pos):
 	        x, y = pos
 	        return x < junction
 	
-	    # Define a function specifiying the p-type region
+	    # Define a function specifying the p-type region
 	    def region2(pos):
 	        x, y = pos
 	        return x >= junction
@@ -189,7 +189,7 @@ Now we cycle over all the parameter sets which apply to a given node::
 	        # Save computed J-V in array
 	        jvset_local[myjobcounter,:] = jv
 	
-To combine the output of all the processers, we use ``mpi_comm.Reduce``.  The first argument is the local value of jv; the second argument is the global jv array.  The local arrays will be added together and stored in the global array::
+To combine the output of all the processors, we use ``mpi_comm.Reduce``.  The first argument is the local value of jv; the second argument is the global jv array.  The local arrays will be added together and stored in the global array::
 	
 	    mpi_comm.Reduce(jvset_local,jvset)
 

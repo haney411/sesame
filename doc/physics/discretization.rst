@@ -236,7 +236,7 @@ in the :math:`y`- and :math:`z`-directions.
 +------------------------+-------------------------------------------------------+
 
 By default the Newton correction is computed by a direct resolution of the
-system in Eq. :eq:`corr`. This is done using the default Scipy solver. We recommend using the MUMPS library instead, which yields faster performace. Note that
+system in Eq. :eq:`corr`. This is done using the default Scipy solver. We recommend using the MUMPS library instead, which yields faster performance. Note that
 for large systems, and especially for 3D problems, the memory and the computing
 time required by the direct methods aforementioned become so large that they are
 impractical. It is possible to use an iterative method to solve Eq. :eq:`corr` in

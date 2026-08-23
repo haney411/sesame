@@ -108,7 +108,7 @@ Specifying contact types
 ...........................................
 
 Next we need to specify the
-contact boundary conditions.  For this example, we'll use selective Ohmic contacts.  We first specify contact type with the ``sys`` method :func:`~sesame.builder.Builder.contact_type`, which takes two input arguments: the contact type at :math:`x=0` ("left" contact), and the contact type at :math:`x=L` ("right" contact).  Note that the order of arguments matters: the right contact type is the first agument, the left contact type is the second argument.  Then we'll specify the recombination velocities for electrons and holes at left and right contacts with the ``sys`` method :func:`~sesame.builder.Builder.contact_S`.  Again, the order of the input to :func:`~sesame.builder.Builder.contact_S` should be as shown below::
+contact boundary conditions.  For this example, we'll use selective Ohmic contacts.  We first specify contact type with the ``sys`` method :func:`~sesame.builder.Builder.contact_type`, which takes two input arguments: the contact type at :math:`x=0` ("left" contact), and the contact type at :math:`x=L` ("right" contact).  Note that the order of arguments matters: the right contact type is the first argument, the left contact type is the second argument.  Then we'll specify the recombination velocities for electrons and holes at left and right contacts with the ``sys`` method :func:`~sesame.builder.Builder.contact_S`.  Again, the order of the input to :func:`~sesame.builder.Builder.contact_S` should be as shown below::
 
     # Define Ohmic contacts
     sys.contact_type('Ohmic', 'Ohmic')

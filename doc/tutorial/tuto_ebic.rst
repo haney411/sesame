@@ -48,11 +48,11 @@ The system we want to build is a 2-dimensional p-n junction in which the "top" o
 	# Add the material to the system
 	sys.add_material(mat)
 	
-	# define a function specifiying the n-type region
+	# define a function specifying the n-type region
 	def n_region(pos):
 	    x, y = pos
 	    return x < junction
-	# define a function specifiying the p-type region
+	# define a function specifying the p-type region
 	def p_region(pos):
 	    x, y = pos
 	    return x >= junction
@@ -106,7 +106,7 @@ The length scale of the excitation :math:`\sigma` is determined by the electron 
    R_B &= r_0 \left(\frac{0.043}{\rho/\rho_0}\right) \times \left(E_{\rm beam} /E_0\right)^{1.75}
    :label: Rb
 
-The constants in Eq. :eq:`Rb` are :math:`r_0=1~{\rm \mu m},~\rho_0=1~{\rm g/cm^3},~E_0=1~{\rm keV}`.  The length scale of the Guassian :math:`\sigma` and the distance from the surface :math:`y_0` are related to :math:`R_B` as [5]_:
+The constants in Eq. :eq:`Rb` are :math:`r_0=1~{\rm \mu m},~\rho_0=1~{\rm g/cm^3},~E_0=1~{\rm keV}`.  The length scale of the Gaussian :math:`\sigma` and the distance from the surface :math:`y_0` are related to :math:`R_B` as [5]_:
 
 .. math::
    \sigma &= \frac{R_B}{\sqrt{15}}\\
@@ -139,7 +139,7 @@ To code :math:`G(x,y)`, Eq. :eq:`Gxy` we start by making the necessary definitio
 
 
 
-Perfoming the beam scan
+Performing the beam scan
 ........................
 
 To scan the lateral position :math:`x_0` of the beam, we first define the list of :math:`x_0` values::

@@ -1,4 +1,4 @@
-:mod:`sesame.solvers.Solver` -- Sesame solver oject
+:mod:`sesame.solvers.Solver` -- Sesame solver object
 ===================================================
 
 

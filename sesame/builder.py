@@ -44,7 +44,7 @@ class Scaling():
 
     Attributes
     ----------
-    denisty: float
+    density: float
         Density scale taken equal to 10\ :sup:`19` cm\ :sup:`-3`.
     energy: float
         Energy scale.

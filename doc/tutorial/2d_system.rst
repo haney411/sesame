@@ -109,7 +109,7 @@ E. An acceptor would be described by (-1,0) and a donor by (1,0).
 
 .. note::
    * Avoid adding charges on the contacts of the system, as these will not be
-     taken into account. The code is not equiped to deal with such boundary
+     taken into account. The code is not equipped to deal with such boundary
      conditions.
    * In order to add another gap state at a different energy at the same
      location, one repeats the exact same process.  
@@ -171,7 +171,7 @@ The output is shown below:
    :align: center
 
 .. note::
-	As discussed more fully in Tutorial 4, quantities in Sesame are dimensionless by default.  The electrostatic potential shown above is dimensionless, scaled by the thermal voltage.  The ``scaling`` field of ``sys`` provides the relevant quantites needed to rescale quantities to dimension-ful form.
+	As discussed more fully in Tutorial 4, quantities in Sesame are dimensionless by default.  The electrostatic potential shown above is dimensionless, scaled by the thermal voltage.  The ``scaling`` field of ``sys`` provides the relevant quantities needed to rescale quantities to dimension-ful form.
 
 
 

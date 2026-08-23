@@ -9,7 +9,7 @@ import pickle
 from scipy.io import savemat
 
 def get_indices(sys, p, site=False):
-    # Return the indices of continous coordinates on the discrete lattice
+    # Return the indices of continuous coordinates on the discrete lattice
     # If site is True, return the site number instead
     # Warning: for x=Lx, the site index will be the one before the last one, and
     # the same goes for y=Ly and z=Lz.
@@ -232,7 +232,7 @@ def load_sim(filename):
     Returns
     -------
     system: Builder object
-        A discritized system.
+        A discretized system.
     result: dictionary
         Dictionary containing 1D arrays of electron and hole quasi-Fermi levels
         and the electrostatic potential across the system. Keys are 'efn',
