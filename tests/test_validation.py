@@ -241,9 +241,14 @@ def test_ivcurve_continues_past_unreachable_voltage(tmp_path):
     sys = make_sys()
     guess = sesame.solve(sys, guess=sesame.solve(sys, 'Poisson', verbose=False),
                          verbose=False)
-    voltages = [0.0, 5.0, 0.1]  # 5 V is unreachable for this device
+    voltages = [0.0, 5.0, 0.1]  # 5 V is unreachable for this device in one step
+    # Disable plan-6 adaptive subdivision so this pins the plan-2
+    # continue-past-failure contract directly: a bias that fails must be
+    # recorded as NaN without aborting the sweep. (With subdivision enabled --
+    # the default -- 5 V is actually reached; that is covered separately in
+    # test_convergence.py.)
     J = sesame.IVcurve(sys, voltages, str(tmp_path / "iv"),
-                       guess=guess, verbose=False)
+                       guess=guess, verbose=False, max_subdivisions=0)
     assert J.shape == (3,)
     assert np.isnan(J[1])           # middle point failed
     assert np.isfinite(J[0])        # first point ok
