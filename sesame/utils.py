@@ -48,8 +48,6 @@ def get_dl(sys, sites):
 
     return dl
 
-    return s, np.asarray(X), np.asarray(xcoord), np.asarray(ycoord)
-
 
 def isfloat(value):
     try:

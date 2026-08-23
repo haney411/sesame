@@ -7,7 +7,6 @@ from scipy.interpolate import InterpolatedUnivariateSpline as spline
 import numpy as np
 import scipy.constants as cts
 from collections import namedtuple
-from itertools import product
 import warnings
 import difflib
 

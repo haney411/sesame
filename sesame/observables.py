@@ -289,16 +289,3 @@ def get_jp_derivs(sys, efp, v, sites_i, sites_ip1, dl):
 
     return mu * defp_i, mu * defp_ip1, mu * dv_i, mu * dv_ip1
 
-
-def get_srh_rr_derivs(sys, n, p, n1, p1, tau_e, tau_h):
-    ni2 = n1 * p1
-    _np = n * p
-
-    defn = (_np * (tau_h * (n + n1) + tau_e * (p + p1)) - (_np - ni2) * n * tau_h) \
-           / (tau_h * (n + n1) + tau_e * (p + p1)) ** 2
-    defp = -(_np * (tau_h * (n + n1) + tau_e * (p + p1)) - (_np - ni2) * p * tau_e) \
-           / (tau_h * (n + n1) + tau_e * (p + p1)) ** 2
-    dv = (_np - ni2) * (tau_e * p - tau_h * n) / (tau_h * (n + n1) + tau_e * (p + p1)) ** 2
-
-    return defn, defp, dv
-

@@ -4,7 +4,6 @@
 # LICENSE.rst found in the top-level directory of this distribution.
 
 import numpy as np
-from scipy.io import savemat
 from . import analyzer
 from .utils import save_sim
 

@@ -13,7 +13,6 @@ import sesame
 from ..solvers import Solver
 from .. utils import save_sim
 from .common import SAFE_EVAL_NAMES
-from scipy.io import savemat
 
 
 # Plain-language names for the residual equations reported by plan-6's
