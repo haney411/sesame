@@ -256,6 +256,14 @@ class Simulation(QWidget):
         self.buttons.addWidget(self.bstop)
         self.logLayout.addLayout(self.buttons)
 
+        # Per-bias progress bar and live status line (plan-7 D.1).
+        self.progressBar = QProgressBar()
+        self.progressBar.setTextVisible(True)
+        self.logLayout.addWidget(self.progressBar)
+        self.statusLabel = QLabel("")
+        self.statusLabel.setWordWrap(True)
+        self.logLayout.addWidget(self.statusLabel)
+
         # log
         self.logWidget = QPlainTextEdit(self)
         self.logWidget.setReadOnly(True)
@@ -428,7 +436,14 @@ class Simulation(QWidget):
             self.simulation.moveToThread(self.thread)
             self.simulation.simuDone.connect(self.thread_cleanup)
             self.simulation.newFile.connect(self.updateDataList)
+            self.simulation.progress.connect(self.updateProgress)
+            self.simulation.status.connect(self.statusLabel.setText)
+            self.simulation.failed.connect(self.showFailure)
             self.thread.started.connect(self.simulation.run)
+            # Reset progress feedback (busy until the first progress signal).
+            self.progressBar.setRange(0, 0)
+            self.progressBar.setFormat("")
+            self.statusLabel.setText("Starting…")
             # Disable run button
             self.brun.setEnabled(False)
             self.thread.start()
@@ -476,8 +491,32 @@ class Simulation(QWidget):
 
     @pyqtSlot(str)
     def displayMessage(self, message):
-        if message != "\n":        
+        if message != "\n":
             self.logWidget.appendPlainText(message)
+
+    @pyqtSlot(int, int)
+    def updateProgress(self, done, total):
+        # Per-bias progress: "3 / 10".
+        self.progressBar.setMaximum(total)
+        self.progressBar.setValue(done)
+        self.progressBar.setFormat("%v / %m")
+
+    @pyqtSlot(str, str)
+    def showFailure(self, summary, details):
+        # Plan-6 non-convergence diagnostics: short summary + full details behind
+        # an expander, with a button to copy the details to the clipboard. The
+        # full details are also already in the log pane.
+        box = QMessageBox(self)
+        box.setWindowTitle("Simulation did not converge")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(summary)
+        box.setDetailedText(details)
+        copyBtn = box.addButton("Copy details", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Ok)
+        box.setEscapeButton(QMessageBox.Ok)
+        box.exec_()
+        if box.clickedButton() is copyBtn:
+            QApplication.clipboard().setText(details)
 
     def stop(self):
         self.brun.setEnabled(True)
