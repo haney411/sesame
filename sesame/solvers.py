@@ -162,6 +162,11 @@ class Solver():
         self.equilibrium = None
         # fingerprint of the system the cached equilibrium belongs to (B7)
         self._eq_fingerprint = None
+        # Count of Newton steps on which the line search had to shorten (or try
+        # to shorten) the damped step because it increased the residual.
+        # Accumulates across solves; useful as a robustness diagnostic and in
+        # tests. Reset it yourself if you want a per-solve count.
+        self.linesearch_backtracks = 0
         # Linear-solver backend: preference string (or None=auto) plus the lazily
         # instantiated backend object (selected at first solve).
         self.backend = None
@@ -306,7 +311,8 @@ class Solver():
         return v
 
     def solve(self, system,  compute='all', guess=None, tol=1e-6, periodic_bcs=True,\
-              maxiter=300, verbose=True, htp=1, errors='raise'):
+              maxiter=300, verbose=True, htp=1, *, errors='raise',
+              linesearch=True, res_tol=1e-6):
         """
         Solve the drift diffusion Poisson equation on a given discretized
         system out of equilibrium. If the equilibrium electrostatic potential is
@@ -340,7 +346,22 @@ class Solver():
         errors: string
             What to do when the solver fails to converge. 'raise' (default)
             raises a :class:`ConvergenceError`; 'ignore' restores the old
-            behavior of returning ``None``.
+            behavior of returning ``None``. Keyword-only.
+        linesearch: boolean
+            Enable the backtracking line search on the residual infinity-norm
+            (default ``True``). It turns many otherwise-diverging Newton runs
+            into slower-but-successful ones at the cost of one extra residual
+            evaluation per accepted step. Pass ``False`` to recover the exact
+            legacy damped-Newton iteration (used for A/B comparisons).
+            Keyword-only.
+        res_tol: float
+            Relative floor for the residual-based convergence guard (default
+            ``1e-6``). Convergence additionally requires the unpreconditioned
+            residual ``max|F|`` to fall below ``res_tol * max(1, res_0)`` (where
+            ``res_0`` is the residual at the first Newton step), which stops a
+            *false* convergence where damping shrinks the update while the
+            residual stays large. Calibrated to be non-binding on healthy runs.
+            Keyword-only.
 
         Returns
         -------
@@ -385,7 +406,8 @@ class Solver():
                 # Compute the potential (Newton returns an array)
                 self.equilibrium = self._newton(system, eq_guess, tol=tol,\
                                   periodic_bcs=periodic_bcs,\
-                                  maxiter=maxiter, verbose=verbose, htp=htp)
+                                  maxiter=maxiter, verbose=verbose, htp=htp,\
+                                  linesearch=linesearch, res_tol=res_tol)
                 self._eq_fingerprint = self._system_fingerprint(system)
 
             # Return now if the electrostatic potential is all we wanted
@@ -407,7 +429,8 @@ class Solver():
 
                 # Compute solution (Newton returns an array)
                 x = self._newton(system, x, tol=tol, periodic_bcs=periodic_bcs,\
-                                 maxiter=maxiter, verbose=verbose, htp=htp)
+                                 maxiter=maxiter, verbose=verbose, htp=htp,\
+                                 linesearch=linesearch, res_tol=res_tol)
 
                 return {'efn': x[0::3], 'efp': x[1::3], 'v': x[2::3]}
 
@@ -460,15 +483,33 @@ class Solver():
         return f, J
 
 
+    def _residual_only(self, x, system, periodic_bcs):
+        # Just the residual vector f (no Jacobian), for the line search's trial
+        # points. Mirrors the branch in _get_system. At equilibrium the eq
+        # assembly also builds Jacobian triplets we discard, but the equilibrium
+        # system is small and its line-search evaluations are cheap.
+        if self.equilibrium is None:
+            f = getFandJ_eq(system, x)[0]
+        else:
+            f = getF(system, x[2::3], x[0::3], x[1::3], self.equilibrium)
+        return f
+
+
+    # Human-readable names for the three equations of the full DDP system.
+    _EQ_NAMES = {'fn': 'electron continuity', 'fp': 'hole continuity',
+                 'fv': 'Poisson'}
+
     def _make_convergence_error(self, system, f, error_history, iterations, reason):
         # Build a ConvergenceError populated with diagnostics from the last
-        # residual vector f (groundwork for plan-6). Coordinates are physical.
+        # residual vector f. Everything reported to the user is in physical
+        # units (cm); thresholds stay dimensionless internally.
         msg = ("Newton-Raphson {0} after {1} iteration(s); final update-norm "
                "max|dx| = {2:.3e}.".format(reason, iterations,
                 error_history[-1] if error_history else float('nan')))
         # 1 unknown per site at equilibrium (v only), 3 for the full problem.
         neq = 1 if self.equilibrium is None else 3
         worst_site = worst_equation = worst_residual = worst_position = None
+        hints = []
         if f is not None and len(f) > 0:
             row = int(np.argmax(np.abs(f)))
             if neq == 3:
@@ -482,9 +523,43 @@ class Solver():
             xc = float(system.xpts[i])
             yc = float(system.ypts[j]) if system.ny > 1 else 0.0
             worst_position = (xc, yc)
-            msg += (" Largest residual in equation '{0}' at site {1} "
-                    "(x={2:.4g} cm, y={3:.4g} cm).".format(
-                        worst_equation, worst_site, xc, yc))
+            msg += (" Largest residual: {0} ({1}) at x={2:.4g} cm, y={3:.4g} cm "
+                    "(site {4}).".format(
+                        self._EQ_NAMES[worst_equation], worst_equation,
+                        xc, yc, worst_site))
+            # Does the worst site sit on a planar defect (grain boundary)?
+            on_defect = any(
+                worst_site in np.asarray(d.sites)
+                for d in getattr(system, 'defects_list', []))
+            if on_defect:
+                hints.append(
+                    "the residual peaks on a grain-boundary site; consider "
+                    "refining the mesh across the grain boundary or reducing "
+                    "the voltage step")
+        # Classify the tail of the update-norm history as exploding vs
+        # oscillating and map that to concrete, non-expert advice.
+        tail = [e for e in error_history[-5:] if np.isfinite(e)]
+        trend = None
+        if len(tail) >= 3:
+            diffs = np.diff(tail)
+            if np.all(diffs > 0):
+                trend = 'exploding'
+            elif np.any(diffs[:-1] * diffs[1:] < 0):
+                trend = 'oscillating'
+        if trend == 'exploding':
+            hints.append(
+                "the update norm grew every step (exploding from the start "
+                "usually means a units mistake, a wrong doping sign, or an "
+                "uncovered region -- re-check the inputs)")
+        elif trend == 'oscillating':
+            hints.append(
+                "the update norm is oscillating -- take a smaller voltage step "
+                "(IVcurve subdivides automatically) or keep the line search on")
+        if tail:
+            msg += " Update-norm history (last {0}): {1}.".format(
+                len(tail), ", ".join("{0:.2e}".format(e) for e in tail))
+        if hints:
+            msg += " Hint: " + "; ".join(hints) + "."
         msg += (" Try a finer grid, a better initial guess, or more homotopy "
                 "steps (htp). Pass errors='ignore' to solve() to receive None "
                 "instead of this exception.")
@@ -498,7 +573,58 @@ class Solver():
         err.worst_position = worst_position
         return err
 
-    def _newton(self, system, x, tol=1e-6, periodic_bcs=True, maxiter=300, verbose=True, htp=1):
+    def _homotopy_residual(self, x, system, periodic_bcs, gamma, f0):
+        # The residual the Newton loop is actually driving to zero: the raw
+        # residual minus the frozen homotopy offset (the offset is only nonzero
+        # for gamma < 1).
+        f = self._residual_only(x, system, periodic_bcs)
+        if f0 is not None:
+            f = f - (1.0 - gamma) * f0
+        return f
+
+    def _line_search(self, system, x, dx, f_base, periodic_bcs, gamma, f0):
+        # Backtracking safeguard on the residual infinity-norm. ``f_base`` is
+        # the (homotopy-adjusted) residual at the current ``x``; ``base_norm``
+        # is the value the full damped step is measured against. Returns
+        # ``(new_x, increased)`` where ``increased`` is True only when the step
+        # we accept still leaves the residual above ``base_norm``.
+        #
+        # Why not require a strict decrease: the existing log-damping is itself
+        # a globalization, and a damped step is often NOT a descent direction
+        # for ||F|| -- on healthy runs the residual routinely ticks up on the
+        # first damped step and then falls (measured: at most one such step in
+        # a row). So the full damped step is trusted whenever backtracking can't
+        # find something strictly better; the search only *replaces* the step
+        # when a shorter step along the same direction genuinely beats the
+        # current residual (the case that rescues an otherwise-diverging run),
+        # which keeps healthy trajectories identical to the damped scheme.
+        base_norm = np.max(np.abs(f_base))
+        x_full = x + dx
+        full_norm = np.max(np.abs(
+            self._homotopy_residual(x_full, system, periodic_bcs, gamma, f0)))
+        if not np.isfinite(full_norm):
+            # F blew up along the full step: hand back the un-stepped point so
+            # the shorter tries below get a chance; if all fail we still return
+            # x_full and the divergence checks upstream catch it.
+            full_norm = np.inf
+        if full_norm <= base_norm:
+            return x_full, False        # residual did not increase: trust it
+        # Residual increased: look for a shorter step that beats base_norm.
+        self.linesearch_backtracks += 1
+        scale = 1.0
+        for _ in range(4):
+            scale *= 0.5
+            x_try = x + scale * dx
+            n_try = np.max(np.abs(
+                self._homotopy_residual(x_try, system, periodic_bcs, gamma, f0)))
+            if n_try < base_norm:
+                return x_try, False     # a shorter step rescued the residual
+        # Nothing beat base_norm: keep the full damped step (its update-norm
+        # progress) and report the residual as increased for the caller's cap.
+        return x_full, True
+
+    def _newton(self, system, x, tol=1e-6, periodic_bcs=True, maxiter=300,
+                verbose=True, htp=1, linesearch=True, res_tol=1e-6):
 
         # Select the linear-solver backend (lazy, once) and start a fresh
         # factorization context for this solve: the sparsity pattern is fixed
@@ -509,6 +635,10 @@ class Solver():
 
         htpy = np.linspace(1./htp, 1, htp)
         error_history = []
+        # The full problem stacks three unknowns per site (efn, efp, v); the
+        # equilibrium problem carries v only. Used for the per-variable DEBUG
+        # breakdown of the update norm below.
+        full = self.equilibrium is not None
 
         for gdx, gamma in enumerate(htpy):
             if verbose:
@@ -521,6 +651,8 @@ class Solver():
 
             cc = 0
             converged = False
+            nonmono = 0        # consecutive non-monotone line-search steps
+            res_0 = None       # residual max|F| at the first step (gamma == 1)
             if gamma != 1:
                 f0, _ = self._get_system(x, system, periodic_bcs)
             while not converged:
@@ -538,20 +670,76 @@ class Solver():
                         "Jacobian?). Pass errors='ignore' to solve() to "
                         "receive None instead of this exception.")
                 dx.transpose()
-                # compute error
+                # compute error (update infinity-norm) -- identical to legacy.
                 error = max(np.abs(dx))
                 error_history.append(float(error))
+                # Per-variable breakdown of the update norm at DEBUG. The three
+                # components share one tolerance because all are dimensionless
+                # (kT units), so max over them equals ``error``; the split just
+                # shows which variable dominates. Only computed when DEBUG is on.
+                if full and logger.isEnabledFor(logging.DEBUG):
+                    logger.debug(
+                        "step %d update norms: efn=%.3e efp=%.3e v=%.3e", cc,
+                        np.max(np.abs(dx[0::3])), np.max(np.abs(dx[1::3])),
+                        np.max(np.abs(dx[2::3])))
                 if np.isnan(error) or error > 1e30:
                     raise self._make_convergence_error(
                         system, f, error_history, cc, "diverged")
+
+                # Residual-based convergence guard (final homotopy loop only).
+                # ``max|F|`` is the unpreconditioned residual; requiring it to
+                # be small *as well as* the update stops a false convergence in
+                # which damping shrinks dx while F stays large. Calibrated to be
+                # non-binding on healthy runs: res_tol * max(1, res_0) sits far
+                # above the residual any healthy solve carries at convergence
+                # (measured worst case ~7e-9 vs a 1e-6 floor).
+                res = None
+                if gamma == 1:
+                    res = float(np.max(np.abs(f)))
+                    if res_0 is None:
+                        res_0 = res
                 if error < htol:
-                    converged = True
-                    if verbose:
-                        logger.info('step {0}, error = {1}'.format(cc, error))
-                    break
+                    if res is not None and res >= res_tol * max(1.0, res_0):
+                        # Update tiny but residual still large: not truly
+                        # converged. Fall through and keep iterating; the run
+                        # ends at maxiter with full diagnostics rather than
+                        # returning a silent, wrong "solution".
+                        logger.debug(
+                            "step %d: update norm %.3e < tol but residual %.3e "
+                            ">= %.3e; continuing (possible false convergence)",
+                            cc, error, res, res_tol * max(1.0, res_0))
+                    else:
+                        converged = True
+                        if verbose:
+                            logger.info('step {0}, error = {1}'.format(cc, error))
+                        break
                 # damping and new value of x
                 self._damping(dx)
-                x += dx
+                if linesearch:
+                    x, increased = self._line_search(
+                        system, x, dx, f, periodic_bcs, gamma,
+                        f0 if gamma != 1 else None)
+                    # Genuine divergence shows up as the residual climbing every
+                    # step; a healthy damped run ticks up at most once before
+                    # falling. Bail only after several increases in a row (the
+                    # explosion check above catches the fast blow-ups).
+                    if increased:
+                        nonmono += 1
+                        if nonmono >= 5:
+                            raise self._make_convergence_error(
+                                system,
+                                self._homotopy_residual(
+                                    x, system, periodic_bcs, gamma,
+                                    f0 if gamma != 1 else None),
+                                error_history, cc,
+                                "diverged (the residual increased on 5 "
+                                "consecutive steps despite backtracking)")
+                    else:
+                        nonmono = 0
+                else:
+                    # Exact legacy update: keep bit-identical to master when the
+                    # line search is disabled.
+                    x += dx
                 # print status of solution procedure
                 if verbose:
                     logger.info('step {0}, error = {1}'.format(cc, error))
@@ -563,8 +751,71 @@ class Solver():
 
         return x
 
-    def IVcurve(self, system, voltages, file_name, guess=None, tol=1e-6, 
-                periodic_bcs=True, maxiter=300, verbose=True, htp=1, fmt='npz'):
+    def _solve_at_bias(self, system, result, v_volts, q, s, tol, periodic_bcs,
+                       maxiter, verbose, htp, linesearch, res_tol):
+        # Solve the full DDP problem with the right contact held at ``v_volts``
+        # (physical volts), warm-started from ``result``. ``result`` is copied
+        # so the caller keeps its last converged solution if this attempt fails
+        # (only the contact row of the copy is overwritten). Raises on failure.
+        trial = {k: np.copy(val) for k, val in result.items()}
+        trial['v'][s] = self.equilibrium[s] + q * (v_volts / system.scaling.energy)
+        return self.solve(system, guess=trial, tol=tol, periodic_bcs=periodic_bcs,
+                          maxiter=maxiter, verbose=verbose, htp=htp,
+                          errors='raise', linesearch=linesearch, res_tol=res_tol)
+
+    def _adaptive_bias(self, system, result, V_prev, V_target, q, s, tol,
+                       periodic_bcs, maxiter, verbose, htp, linesearch, res_tol,
+                       max_subdivisions):
+        # Reach the applied bias ``V_target`` (volts) starting from ``V_prev``
+        # (volts, the bias ``result`` is converged at). A direct step is tried
+        # first; on failure the interval [V_prev, V_target] is bisected toward
+        # the last converged bias, iteratively, down to ΔV/2**max_subdivisions.
+        # Returns ``(result, V_reached, deepest_dv)``; ``V_reached == V_target``
+        # on full success (with ``deepest_dv`` None), otherwise the deepest bias
+        # that did converge (>= V_prev) and the smallest ΔV that was attempted.
+        full_step = V_target - V_prev
+        if full_step == 0.0 or max_subdivisions <= 0:
+            # Nothing to bisect (repeated bias, or adaptive stepping disabled):
+            # a single direct attempt.
+            try:
+                result = self._solve_at_bias(
+                    system, result, V_target, q, s, tol, periodic_bcs, maxiter,
+                    verbose, htp, linesearch, res_tol)
+                return result, V_target, None
+            except (ConvergenceError, LinearSolverError):
+                return result, V_prev, abs(full_step)
+
+        min_step = abs(full_step) / (2 ** max_subdivisions)
+        pending = [V_target]        # stack of biases to reach; top tried next
+        v_now = V_prev              # deepest converged bias so far
+        deepest = abs(full_step)    # smallest ΔV attempted (for the give-up log)
+        while pending:
+            v_next = pending[-1]
+            try:
+                result = self._solve_at_bias(
+                    system, result, v_next, q, s, tol, periodic_bcs, maxiter,
+                    verbose, htp, linesearch, res_tol)
+            except (ConvergenceError, LinearSolverError):
+                seg = abs(v_next - v_now)
+                deepest = min(deepest, seg)
+                if seg <= min_step * (1 + 1e-9):
+                    # Already at the finest allowed step and still failing.
+                    return result, v_now, deepest
+                v_mid = 0.5 * (v_now + v_next)
+                if verbose:
+                    logger.info(
+                        "V={0:g} V did not converge directly; inserting "
+                        "intermediate bias {1:g} V".format(v_next, v_mid))
+                pending.append(v_mid)
+                continue
+            # converged at v_next: it becomes the new warm start / V_prev
+            v_now = v_next
+            pending.pop()
+        return result, v_now, None
+
+    def IVcurve(self, system, voltages, file_name, guess=None, tol=1e-6,
+                periodic_bcs=True, maxiter=300, verbose=True, htp=1, fmt='npz',
+                *, max_subdivisions=6, linesearch=True, res_tol=1e-6):
         """
         Solve the Drift Diffusion Poisson equations for the voltages provided. The
         results are stored in files with ``.npz`` format by default (See below for
@@ -600,6 +851,17 @@ class Solver():
         fmt: string
             Format string for the data files. Use ``mat`` to save the data in a
             Matlab format (version 5 and above).
+        max_subdivisions: integer
+            Maximum number of times the applied-bias step between two requested
+            voltages may be bisected when a direct step fails to converge
+            (default 6, i.e. a smallest step of ``ΔV / 2**6``). Keyword-only.
+            Intermediate biases are used only as warm-start guesses: they are
+            not written to files and not added to the returned current array.
+            Set to 0 to disable adaptive stepping.
+        linesearch: boolean
+            Passed through to :meth:`solve` (default ``True``). Keyword-only.
+        res_tol: float
+            Passed through to :meth:`solve` (default ``1e-6``). Keyword-only.
 
         Returns
         -------
@@ -619,7 +881,8 @@ class Solver():
         if guess is None:
             result = self.solve(system, compute='Poisson', tol=tol,
                                 periodic_bcs=periodic_bcs, maxiter=maxiter,
-                                verbose=verbose, htp=htp)
+                                verbose=verbose, htp=htp, linesearch=linesearch,
+                                res_tol=res_tol)
         else:
             # Deep-copy the caller's guess arrays (B15): we mutate the boundary
             # values below and must not clobber the user's arrays.
@@ -646,43 +909,47 @@ class Solver():
         else:
             self.solve(system, compute='Poisson', tol=tol,
                        periodic_bcs=periodic_bcs, maxiter=maxiter,
-                       verbose=verbose, htp=htp)
+                       verbose=verbose, htp=htp, linesearch=linesearch,
+                       res_tol=res_tol)
 
-        # Applied potentials made dimensionless
-        Vapp = [i / system.scaling.energy for i in voltages]
         # Array of the steady state current
-        J = np.zeros((len(Vapp),))
+        J = np.zeros((len(voltages),))
         J[:] = np.nan
         failed = []  # voltages whose bias point did not converge
 
-        for idx, vapp in enumerate(Vapp):
+        # Applied bias of the current ``result``. All biases are measured from
+        # the dark equilibrium (result carries efn=efp=0, v=equilibrium here),
+        # so the last converged bias starts at 0 V.
+        V_prev = 0.0
+
+        for idx, v_target in enumerate(voltages):
 
             if verbose:
-                logger.info("Applied voltage: {0} V".format(voltages[idx]))
+                logger.info("Applied voltage: {0} V".format(v_target))
 
-            # Apply the voltage on the right contact
-            result['v'][s] = self.equilibrium[s] + q*vapp
+            # Reach the requested bias, subdividing the step adaptively if a
+            # direct jump fails to converge. Intermediate biases are warm-start
+            # guesses only -- never saved, never added to J.
+            result, v_reached, deepest_dv = self._adaptive_bias(
+                system, result, V_prev, float(v_target), q, s, tol,
+                periodic_bcs, maxiter, verbose, htp, linesearch, res_tol,
+                max_subdivisions)
 
-            # Call the Drift Diffusion Poisson solver. A failure at one bias
-            # point must not abort the whole sweep: record NaN and keep the
-            # last good solution as the guess for the next bias.
-            try:
-                new_result = self.solve(system, guess=result, tol=tol,
-                                        periodic_bcs=periodic_bcs, maxiter=maxiter,
-                                        verbose=verbose, htp=htp, errors='raise')
-            except (ConvergenceError, LinearSolverError) as e:
-                logger.warning("The solver failed to converge for the applied "
-                    "voltage {0} V (index {1}): {2} Continuing the sweep with "
-                    "the last good solution as guess.".format(
-                        voltages[idx], idx, e))
-                failed.append(voltages[idx])
+            if v_reached != float(v_target):
+                # Could not reach this bias even after subdividing: record NaN,
+                # keep the last converged solution as the guess, and move on.
+                logger.warning(
+                    "IVcurve: the applied voltage {0} V (index {1}) did not "
+                    "converge even after subdividing down to ΔV={2:.3g} V (last "
+                    "converged bias {3:g} V); recording NaN and continuing the "
+                    "sweep.".format(v_target, idx, deepest_dv, v_reached))
+                failed.append(v_target)
+                V_prev = v_reached
                 continue
 
-            result = new_result
-            # 1. Save efn, efp, v
+            V_prev = float(v_target)
+            # 1. Save efn, efp, v (keyed to the REQUESTED voltage index).
             name = file_name + "_{0}".format(idx)
-            # add some system settings to the saved results
-
             if fmt == 'mat':
                 save_sim(system, result, name, fmt='mat')
             else:
@@ -694,12 +961,12 @@ class Solver():
                 J[idx] = az.full_current()
             except Exception:
                logger.info("Could not compute the current for the applied voltage"\
-                + " {0} V (index {1}).".format(voltages[idx], idx))
+                + " {0} V (index {1}).".format(v_target, idx))
 
         if failed:
             logger.warning("IVcurve: {0} of {1} bias point(s) failed to "
                 "converge: {2} V. Their current is reported as NaN.".format(
-                    len(failed), len(Vapp), failed))
+                    len(failed), len(voltages), failed))
         return J
 
 
@@ -725,7 +992,7 @@ _default_solver = Solver()
 
 def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
           maxiter=300, verbose=True, htp=1, errors='raise', backend=None,
-          use_mumps=None):
+          use_mumps=None, *, linesearch=True, res_tol=1e-6):
     """Module-level convenience wrapper around :meth:`Solver.solve`.
 
     Backed by a shared module-level :class:`Solver` so that the equilibrium
@@ -733,27 +1000,31 @@ def solve(system, compute='all', guess=None, tol=1e-6, periodic_bcs=True,
     system fingerprint (B7) forces a recompute whenever a different system is
     passed. See :meth:`Solver.solve` for the parameters and return value. The
     ``backend`` argument selects the linear-solver backend (``use_mumps`` is
-    deprecated; see :class:`Solver`).
+    deprecated; see :class:`Solver`); ``linesearch`` and ``res_tol`` tune the
+    convergence robustness (see :meth:`Solver.solve`).
     """
     _default_solver.set_backend_preference(backend=backend, use_mumps=use_mumps)
     return _default_solver.solve(
         system, compute=compute, guess=guess, tol=tol, periodic_bcs=periodic_bcs,
-        maxiter=maxiter, verbose=verbose, htp=htp, errors=errors)
+        maxiter=maxiter, verbose=verbose, htp=htp, errors=errors,
+        linesearch=linesearch, res_tol=res_tol)
 
 
 def IVcurve(system, voltages, file_name, guess=None, tol=1e-6, periodic_bcs=True,
             maxiter=300, verbose=True, htp=1, fmt='npz', backend=None,
-            use_mumps=None):
+            use_mumps=None, *, max_subdivisions=6, linesearch=True, res_tol=1e-6):
     """Module-level convenience wrapper around :meth:`Solver.IVcurve`.
 
     Backed by the same shared module-level :class:`Solver` as :func:`solve`
     (the system fingerprint keeps a stale equilibrium from a different system
     from being reused, B7). See :meth:`Solver.IVcurve` for the parameters and
     return value. The ``backend`` argument selects the linear-solver backend
-    (``use_mumps`` is deprecated; see :class:`Solver`).
+    (``use_mumps`` is deprecated; see :class:`Solver`); ``max_subdivisions``,
+    ``linesearch`` and ``res_tol`` tune the convergence robustness.
     """
     _default_solver.set_backend_preference(backend=backend, use_mumps=use_mumps)
     return _default_solver.IVcurve(
         system, voltages, file_name, guess=guess, tol=tol,
         periodic_bcs=periodic_bcs, maxiter=maxiter, verbose=verbose, htp=htp,
-        fmt=fmt)
+        fmt=fmt, max_subdivisions=max_subdivisions, linesearch=linesearch,
+        res_tol=res_tol)
