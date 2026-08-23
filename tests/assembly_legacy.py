@@ -5,8 +5,13 @@
 # Copied verbatim from sesame/{jacobian,getFandJ_eq,getF}.py as they stood
 # immediately before the plan-4 assembly modernization, with two mechanical
 # edits: relative imports made absolute, and the three public functions given
-# a _legacy suffix. plan-9 may delete this file once the new assembly has
-# shipped for a release.
+# a _legacy suffix.
+#
+# TODO(after 2.1 ships): delete this file and tests/test_assembly_equality.py.
+# The plan-4 assembly modernization has not been in any released version yet
+# (current version 2.0; 2.1 is unreleased as of 2026-08-23), so this frozen
+# reference is still the bit-identical guard that test_assembly_equality.py
+# checks the new assembly against. Keep it until 2.1 (with plan-4) has shipped.
 import numpy as np
 from itertools import chain
 from sesame.observables import *
