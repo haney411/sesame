@@ -55,8 +55,7 @@ sesame-gui = "sesame.ui.app:main"
 
 [tool.setuptools]
 # Keep wheels deterministic: only files declared in [tool.setuptools.package-data]
-# go into wheels. MANIFEST.in then governs the sdist alone (it keeps the vendored
-# MUMPS C source in the sdist without leaking it into wheels).
+# go into wheels. MANIFEST.in then governs the sdist alone.
 include-package-data = false
 
 [tool.setuptools.dynamic]
@@ -64,9 +63,6 @@ version = { attr = "sesame._version.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["sesame*"]
-# The vendored MUMPS C wrapper is not built by default; keep it out of wheels
-# (its C source stays in the sdist tree). See plan-4 for its fate.
-exclude = ["sesame.mumps*"]
 
 [tool.setuptools.package-data]
 "sesame.ui" = ["resources/*"]
