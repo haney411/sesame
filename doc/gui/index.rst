@@ -1,9 +1,10 @@
 Using Sesame with the GUI
 ==========================================
 
-The Sesame GUI can be launched from the command line by navigating to the base sesame directory and executing::
+Once Sesame is installed with the ``[gui]`` extra (see :doc:`../pre/install`), the
+GUI is launched from the command line with::
 
-   python app.py
+   sesame-gui
 
 Alternatively, the GUI can be installed as a standalone executable (currently available only for Windows).
 
