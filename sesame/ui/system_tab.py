@@ -122,9 +122,13 @@ class BuilderBox(QWidget):
         tip.setStyleSheet("qproperty-alignment: AlignJustify;")
         tip.setWordWrap(True)
 
+        # Sesame solves in 1D and 2D only; there is no z-axis. (The vestigial
+        # z-grid field was never shown -- its layout row was never added to the
+        # form -- so it is removed here, along with the dead 3D branch in
+        # getSystemSettings. The .ini "Grid" list keeps its third slot for
+        # backward compatibility; see saveConfig/setSystem in mainwindow.py.)
         self.g1 = QLineEdit()
         self.g2 = QLineEdit()
-        self.g3 = QLineEdit()
         attach_expression_check(self.g1)
         attach_expression_check(self.g2)
         h1 = QHBoxLayout()
@@ -133,9 +137,6 @@ class BuilderBox(QWidget):
         h2 = QHBoxLayout()
         h2.addWidget(self.g2)
         h2.addWidget(QLabel("cm"))
-        h3 = QHBoxLayout()
-        h3.addWidget(self.g3)
-        h3.addWidget(QLabel("cm"))
 
         gridLayout.addRow("Grid x-axis", h1)
         gridLayout.addRow("Grid y-axis", h2)
@@ -669,13 +670,11 @@ class BuilderBox(QWidget):
     def getSystemSettings(self):
         settings = {}
 
-        g1, g2, g3 = self.g1.text(), self.g2.text(), self.g3.text()
-        if g1 != '' and g2 == '' and g3 == '':
+        g1, g2 = self.g1.text(), self.g2.text()
+        if g1 != '' and g2 == '':
             settings['grid'] = self.g1.text(),
-        elif g1 != '' and g2 != '' and g3 == '':
+        elif g1 != '' and g2 != '':
             settings['grid'] = self.g1.text(), self.g2.text()
-        elif g1 != '' and g2 != '' and g3 != '':
-            settings['grid'] = self.g1.text(), self.g2.text(), self.g3.text()
         else:
             msg = QMessageBox()
             msg.setWindowTitle("Processing error")

@@ -138,7 +138,7 @@ class Window(QMainWindow):
         # edit QLineEdit widgets
         build.g1.setText(grid[0])
         build.g2.setText(grid[1])
-        build.g3.setText(grid[2])
+        # grid[2] (the vestigial z-axis) is ignored: sesame is 1D/2D only.
         build.gen.setText(gen)
         build.paramName.setText(param)
 
@@ -433,7 +433,9 @@ class Window(QMainWindow):
             build = self.table.build
             simu = self.table.simulation
 
-            grid = [build.g1.text(), build.g2.text(), build.g3.text()]
+            # Third slot is the vestigial z-axis, kept empty for .ini
+            # backward compatibility (sesame is 1D/2D only).
+            grid = [build.g1.text(), build.g2.text(), '']
             mat = build.materials_list
             defects = build.defects_list
             gen, param = build.gen.text(), build.paramName.text()
