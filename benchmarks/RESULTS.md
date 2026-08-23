@@ -47,7 +47,53 @@ Observations driving the plan-4 work:
 - defect (`defectsF`/`defectsJ`) cost is negligible here (single-level GB,
   ~0.0005 s/step total) — the continuum path (plan-5) is the expensive one.
 
-## Post-plan-4 numbers
+## Post-plan-4 — `feat/solver-performance`, SciPy/SuperLU (auto backend)
 
-_Appended below after the assembly modernization (Part A) and backend
-infrastructure (Part B) land._
+Command: `.venv/bin/python benchmarks/bench_2d_gb.py`
+
+| Workload | Baseline | Post-plan-4 | Change |
+|---|---|---|---|
+| equilibrium (Poisson) solve | 2.34 s | 1.42 s | −39 % |
+| one bias solve (8 Newton steps) | 11.73 s | 9.71 s | −17 % |
+| **full 11-point IV sweep** | **101.20 s** | **87.28 s** | **−14 %** |
+
+Per-Newton-step breakdown (one bias solve, 8 steps):
+
+| Component | Baseline s/step | Post-plan-4 s/step |
+|---|---|---|
+| assembly `getF` (residual) | 0.0164 | 0.0158 |
+| assembly `getJ` (Jacobian triplets) | 0.1183 | 0.0520 |
+| **`_get_system` total (assembly + matrix build)** | **0.3067** | **0.0738** |
+| linear solve (`_sparse_solver`, SuperLU) | 1.1506 | 1.1161 |
+
+**Assembly target met:** `_get_system` is **0.074 s/step < 0.1 s/step**. The
+old ~0.17 s/step spent building the sparse matrix from Python lists is
+essentially gone (constructing CSC from NumPy arrays), and `getJ` triplet
+building dropped 0.118 → 0.052 s.
+
+**SciPy-only IV target (≤ 60 s) NOT met on this hardware — 87 s.** With SciPy
+the Newton step is dominated by the SuperLU factorization (1.12 s/step ≈ 94 %
+of the post-plan-4 step; the assessment already measured CSC `spsolve`/`splu`/
+`MMD_AT_PLUS_A` as no faster). Assembly was never more than ~0.3 s/step, so
+even driving it to zero cannot reach 60 s: at ~78 Newton steps × ~1.12 s of
+factorization, the sweep is factorization-bound at ~87 s. The only lever on
+this term is a MUMPS-class backend — which is what Part B adds but which does
+not install on this macOS/arm machine. This is a limitation of the objective vs
+the measured facts (the plan itself notes SuperLU has "no free win"), not of
+the delivered code. See the plan-4 execution report.
+
+## MUMPS-class backend (≤ 35 s target)
+
+Not measurable on this machine (`python-mumps`/`scikit-umfpack`/`pypardiso` do
+not build here — no system MUMPS/SuiteSparse, arm not x86-MKL). The backend
+code paths are merged and unit-tested with a mocked context
+(`tests/test_linalg_backends.py`), including a full `Solver` cross-check proving
+the solution is backend-independent to < 1e-8 and that per-step numeric-only
+factorization reuse is wired correctly. **The ≤ 35 s target must be confirmed
+on a MUMPS-capable environment (a conda-forge `python-mumps` env, or the Linux
+CI leg that `apt install`s `libmumps-seq-dev`).**
+
+Projection (not a measurement): if MUMPS reuses its symbolic analysis and cuts
+the numeric factorization to ~0.2–0.4 s/step (its stated target), a Newton step
+falls to ~0.27–0.47 s and the full IV to roughly **20–35 s**, i.e. within the
+≤ 35 s target.

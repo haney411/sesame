@@ -68,3 +68,39 @@ jobs:
         # analytic checks) and never collects the hours-long `slow` golden
         # simulations. The full golden tier runs weekly in slow-tests.yml.
         run: pytest
+
+  mumps-backend:
+    # Exercise the real MUMPS linear-solver backend (plan-4 Part B). python-mumps
+    # is sdist-only on PyPI and needs a system MUMPS to build, which only the
+    # Linux runner provides (libmumps-seq-dev). With it installed,
+    # test_linalg_backends.py's cross-check picks up the real MUMPS backend and
+    # asserts it agrees with SuperLU to < 1e-8; the benchmark prints its timing
+    # (the ≤ 35 s target check that cannot run on the macOS/arm dev machine).
+    name: linux / MUMPS backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MUMPS system library
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmumps-seq-dev
+      - name: Install sesame test extras + python-mumps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[test]
+          pip install python-mumps
+      - name: Confirm MUMPS backend is selected
+        run: |
+          python -c "from sesame.linalg import get_backend, MumpsBackend; assert MumpsBackend.is_available(), 'python-mumps did not import'; b = get_backend(None); print('auto backend:', b.name); assert 'MUMPS' in b.name, b.name"
+      - name: Backend tests (real MUMPS exercised by the cross-check)
+        run: pytest tests/test_linalg_backends.py -v
+      - name: Benchmark MUMPS vs SuperLU (informational; ≤ 35 s target)
+        run: |
+          python benchmarks/bench_2d_gb.py --backend superlu
+          python benchmarks/bench_2d_gb.py --backend mumps

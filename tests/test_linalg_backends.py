@@ -176,7 +176,12 @@ def _solve_one_bias(backend):
 
 def test_cross_check_superlu_vs_other_available_backends():
     ref, jref = _solve_one_bias('superlu')
-    others = [name for name, cls in (('umfpack', UmfpackBackend),
+    # Every real alternative backend importable in this environment must give
+    # the same solution as SuperLU. Locally that set is usually empty; the
+    # Linux CI leg that installs python-mumps exercises the real MUMPS adapter
+    # here. (The mocked-MUMPS cross-check below always runs.)
+    others = [name for name, cls in (('mumps', MumpsBackend),
+                                     ('umfpack', UmfpackBackend),
                                      ('pardiso', PardisoBackend))
               if cls.is_available()]
     for name in others:
