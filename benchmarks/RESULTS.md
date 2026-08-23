@@ -119,6 +119,31 @@ Both meet the plan-5 gate (≥ 20× and ≤ 10 ms/step). The old adaptive loop m
 the integrand; the `gauss` path is a single vectorized NumPy expression over the
 `(sites × K)` grid.
 
+# Benchmark results — convergence-robustness line search (plan-6)
+
+Workload: `benchmarks/bench_convergence.py`, the same tutorial-3 grain-boundary
+system with generation, full 10-point IV sweep (0 → 0.9 V). Measures the cost of
+the backtracking line search (default on) vs the legacy damped iteration
+(`linesearch=False`) on the **healthy** path — the line search is otherwise a
+no-op there (it converges to the same solution), so the only thing it adds is
+one extra `getF` (residual) evaluation per accepted Newton step.
+
+| Full 10-point IV sweep | Time |
+|---|---|
+| `linesearch=False` (legacy damped iteration) | 96.85 s |
+| `linesearch=True` (**plan-6 default**) | 101.73 s |
+| **overhead** | **+5.0 %** |
+| max relative current deviation (on vs off) | 4.27e-10 |
+
+Meets the plan-6 gate (**≤ 10 %**, expected ~5 %). The currents are unchanged to
+~4e-10 — the line search does not move a healthy converged solution; it only
+replaces the damped step when a shorter step along the same direction beats the
+residual, which converges to the same root. `linesearch=False` reproduces the
+pre-plan-6 numerics bit-for-bit (see `tests/test_convergence.py` and the plan-6
+execution report). The primary robustness win — adaptive **voltage** subdivision
+in `IVcurve` — costs nothing on runs that converge directly (it only engages
+after a `ConvergenceError`).
+
 **Accuracy is not traded for the speed — it improves.** The energy integral is
 over the *dimensionless* variable E/kT, so the gap `[-Eg/2, +Eg/2]` is ~58 wide
 at Eg=1.5 eV (~93 at 2.4 eV) with O(1)-wide features. scipy's adaptive
