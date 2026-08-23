@@ -32,7 +32,7 @@ defect = namedtuple('defect', ['sites', 'location', \
                                'transition', 'perp_dl'])
 
 class Scaling():
-    """
+    r"""
     An object defining the scalings of the drift-diffusion-Poisson equation. The
     temperature of the system and the reference unit for lengths are specified
     when an instance is created. The default unit for length is cm, and the
@@ -262,7 +262,7 @@ class Builder():
         return self._geom
 
     def add_material(self, mat: dict, location: Callable = lambda pos: True) -> None:
-        """
+        r"""
         Add a material to the system.
 
         Parameters
@@ -368,7 +368,7 @@ class Builder():
     def add_defects(self, location: list | float, N: float, sigma_e: float,
                     sigma_h: float | None = None, E: float | None = None,
                     transition: tuple = (1, -1)) -> None:
-        """
+        r"""
         Add additional charges (for a grain boundary for instance) to the total
         charge of the system. These charges are distributed on a line.
 
@@ -460,7 +460,7 @@ class Builder():
         self.rho[s] = self.rho[s] + density / self.scaling.density
 
     def add_donor(self, density: float, location: Callable = lambda pos: True) -> None:
-        """
+        r"""
         Add donor dopants to the system.
 
         Parameters
@@ -476,7 +476,7 @@ class Builder():
         self.doping_profile(density, location)
 
     def add_acceptor(self, density: float, location: Callable = lambda pos: True) -> None:
-        """
+        r"""
         Add acceptor dopants to the system.
 
         Parameters
@@ -492,7 +492,7 @@ class Builder():
         self.doping_profile(-density, location)
 
     def generation(self, f: Callable | np.ndarray, args: list = []) -> None:
-        """
+        r"""
         Distribution of generated carriers.
 
         Parameters
