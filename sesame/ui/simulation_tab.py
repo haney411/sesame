@@ -16,7 +16,7 @@ from io import StringIO
 import traceback
 
 import sesame
-from .common import parseSettings, attach_number_validator
+from .common import parseSettings, attach_number_validator, restricted_eval
 from .sim import SimulationWorker
 
 
@@ -296,7 +296,11 @@ class Simulation(QWidget):
         self.workDirName.setText(folder_path + '/')
 
     def getLoopValues(self):
-        exec("val = {0}".format(self.loopValues.text()), globals())
+        # Evaluate the loop-values expression (e.g. ``np.linspace(0,.95,40)``) in
+        # the plan-7 restricted namespace (np + a few math names, builtins
+        # stripped) instead of exec-ing free text into module globals. This is
+        # a UX guardrail for comprehensible failure, not a security sandbox.
+        val = restricted_eval(self.loopValues.text(), {})
         try:
             values = [v for v in val]
             return values

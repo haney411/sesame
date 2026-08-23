@@ -17,7 +17,7 @@ import sesame
 import csv
 
 from .plotbox import *
-from .common import parseSettings, slotError, jv_metrics
+from .common import parseSettings, slotError, jv_metrics, restricted_eval
 from ..analyzer import Analyzer
 from ..plotter import plot
 from .. utils import check_equal_sim_settings
@@ -407,8 +407,10 @@ class Analysis(QWidget):
             msg.exec_()
             return
 
-        # test what kind of plot we are making
-        exec("Xdata = {0}".format(self.Xdata.text()), globals())
+        # test what kind of plot we are making. Evaluate the X-axis expression in
+        # the plan-7 restricted namespace (np + a few math names, builtins
+        # stripped) instead of exec-ing free text into module globals.
+        Xdata = restricted_eval(self.Xdata.text(), {})
         txt = self.quantity2.currentText()
 
         if self.radioLoop.isChecked():
