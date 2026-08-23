@@ -97,3 +97,33 @@ Projection (not a measurement): if MUMPS reuses its symbolic analysis and cuts
 the numeric factorization to ~0.2–0.4 s/step (its stated target), a Newton step
 falls to ~0.27–0.47 s and the full IV to roughly **20–35 s**, i.e. within the
 ≤ 35 s target.
+
+# Benchmark results — continuum-DOS grain-boundary source terms (plan-5)
+
+Workload: `benchmarks/bench_continuum.py`, the same tutorial-3 mesh but with a
+**continuum** (`E=None`) grain boundary (138 defect sites). Unlike the
+single-level GB above — whose defect cost is ~0.0005 s/step, negligible against
+the linear solve — a continuum GB integrates the charge and recombination source
+terms over the band gap **per site, every Newton step**. Times are the mean of
+`defectsF` + `defectsJ` over many repetitions in a realistic post-equilibrium
+state (same machine/versions as above).
+
+| Integration method | float DOS | callable DOS |
+|---|---|---|
+| `quad` (per-site adaptive `scipy.integrate.quad`, original) | 491.7 ms/step | 521.5 ms/step |
+| **`gauss`** (fixed-order Gauss-Legendre K=256, vectorized, **plan-5 default**) | **1.67 ms/step** | **1.70 ms/step** |
+| **speedup** | **295×** | **306×** |
+
+Both meet the plan-5 gate (≥ 20× and ≤ 10 ms/step). The old adaptive loop makes
+`O(sites)` Python calls to `quad`, each of which makes tens of Python calls to
+the integrand; the `gauss` path is a single vectorized NumPy expression over the
+`(sites × K)` grid.
+
+**Accuracy is not traded for the speed — it improves.** The energy integral is
+over the *dimensionless* variable E/kT, so the gap `[-Eg/2, +Eg/2]` is ~58 wide
+at Eg=1.5 eV (~93 at 2.4 eV) with O(1)-wide features. scipy's adaptive
+Gauss–Kronrod under-samples that interval and *mis-reports convergence*: measured
+against an independent dense composite-Simpson reference (`tests/test_continuum_quadrature.py`),
+`quad` is wrong by up to **3.2×10⁻⁴** on the recombination-derivative integrands
+at Eg=2.4, while `gauss` (K=256) reproduces the reference to **~3×10⁻¹⁴**. See
+`plans/plan-5-execution-report.md`.
